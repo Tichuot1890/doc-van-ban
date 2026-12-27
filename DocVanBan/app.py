@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -29,9 +30,13 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 HERE = Path(__file__).resolve().parent
 LOCAL = os.environ.get("LOCALAPPDATA")
 DATA = Path(os.environ.get("DVB_DATA") or (Path(LOCAL) / "DocVanBan" if LOCAL else HERE / "data"))
-OUT = HERE / "KetQua"
+EXE = os.environ.get("DVB_EXE", "")  # Đường dẫn file .exe khi chạy bản có cửa sổ riêng.
+OUT = Path(os.environ.get("DVB_OUT") or HERE / "KetQua")
 DATA.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)
+if not EXE:
+    # Để bản .exe dùng tiếp đúng thư mục này.
+    (DATA / "noi-luu.txt").write_text(str(OUT), encoding="utf-8")
 
 LOG = DATA / "nhat-ky.txt"
 
@@ -39,6 +44,16 @@ LOG = DATA / "nhat-ky.txt"
 BACKUP = DATA / "ban-truoc"
 FRESH = DATA / "vua-cap-nhat.txt"  # Có từ lúc cài bản mới tới khi bản mới chạy được.
 SKIP = DATA / "bo-qua.txt"  # Bản bị lỗi, không tự cài lại nữa.
+
+
+def open_again():
+    """Mở lại chương trình. Người gọi phải tự thoát sau đó."""
+    if EXE:
+        subprocess.Popen([EXE], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, cwd=str(Path(EXE).parent))
+    elif sys.platform == "win32":
+        os.startfile(HERE / "CHAY.bat")
+    else:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 def roll_back():
@@ -54,10 +69,8 @@ def roll_back():
         SKIP.write_text(bad, encoding="utf-8")
         print("Bản", bad, "không mở được, đã trả về bản trước.")
         os.environ["DVB_UPDATED"] = "1"
-        if sys.platform == "win32":
-            os.startfile(HERE / "CHAY.bat")
-            return True
-        os.execv(sys.executable, [sys.executable, *sys.argv])
+        open_again()
+        return True
     except OSError:
         return False
 
@@ -84,7 +97,7 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 import numpy as np  # noqa: E402
 
-PORT = 8765
+PORT = 8790 if EXE else 8765
 MAX_TEXT = 200_000
 MAX_ZIP = 30_000_000
 REPO = "Tichuot1890/doc-van-ban"
@@ -445,7 +458,7 @@ class Reader:
         (DATA / f"ready-{mode}").touch()
 
     def prepare(self, job):
-        first = not (DATA / f"ready-{job['mode']}").exists()
+        first = not EXE and not (DATA / f"ready-{job['mode']}").exists()
         job["base"] = models_size() if first else 0
         job["state"] = "download" if first else "loading"
         self.load(job["mode"])
@@ -1150,6 +1163,8 @@ def read_update(body):
         compile(files["app.py"], "app.py", "exec")
     except (SyntaxError, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("File cập nhật bị hỏng. Hãy tải lại file ZIP.") from None
+    if EXE and files["requirements.txt"].split() != (HERE / "requirements.txt").read_bytes().split():
+        raise ValueError(f"Bản {info['version']} cần bộ cài mới. Tải tại github.com/{REPO}/releases/latest")
     if new <= number(VERSION["version"]):
         raise ValueError(f"File này là bản {info['version']}, không mới hơn bản {VERSION['version']} đang dùng.")
     return info, files
@@ -1229,14 +1244,13 @@ def update_at_start():
 def restart(port):
     os.environ["DVB_PORT"] = str(port or "")
     os.environ["DVB_UPDATED"] = "1"
-    if sys.platform == "win32":
-        os.startfile(HERE / "CHAY.bat")
-        os._exit(0)
-    os.execv(sys.executable, [sys.executable, *sys.argv])
+    open_again()
+    os._exit(0)
 
 
 # ---------------------------------------------------------------- máy chủ nội bộ
 PAGES = set()
+SHOW = []  # Hàm đưa cửa sổ của bản .exe lên trước.
 
 
 def quit_when_unused():
@@ -1246,6 +1260,18 @@ def quit_when_unused():
         time.sleep(10)
         unused = 0 if PAGES or READER.lock.locked() or running_book() else unused + 1
     os._exit(0)
+
+
+def quit_browser_version():
+    """Bản .exe và bản CHAY.bat dùng chung dữ liệu nên không chạy cùng lúc."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open("http://127.0.0.1:8765/api/version", timeout=1) as answer:
+            if "history" in json.loads(answer.read(1_000_000)):
+                opener.open(urllib.request.Request("http://127.0.0.1:8765/api/quit", b"{}"), timeout=2).close()
+                time.sleep(1)
+    except (OSError, ValueError):
+        pass
 
 
 def already_running():
@@ -1322,7 +1348,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/stay":
             return self.stay()
         if url.path == "/api/version":
-            return self.send(200, VERSION)
+            return self.send(200, VERSION | {"exe": bool(EXE)})
         if url.path == "/api/update/online":
             try:
                 return self.send(200, online_version())
@@ -1454,6 +1480,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {})
             if self.path.startswith("/api/book/"):
                 return self.book_action(self.path[10:], data)
+            if self.path == "/api/show":
+                for show in SHOW:
+                    show()
+                return self.send(200, {})
             if self.path == "/api/quit":
                 self.send(200, {})
                 threading.Timer(0.3, os._exit, [0]).start()
@@ -1499,14 +1529,21 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
 
 
-def main():
+def main(ready=None, show=None):
+    """ready(url) được gọi khi máy chủ chạy; ready(None) nếu chương trình đã mở sẵn."""
     logging.basicConfig(level=logging.WARNING)
     server, again = None, int(os.environ.get("DVB_PORT") or 0)
     running = None if again else already_running()
+    if running and ready:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(urllib.request.Request(running + "/api/show", b"{}"), timeout=5).close()
+        return ready(None)
     if running:
         if not os.environ.get("DVB_NO_BROWSER"):
             webbrowser.open(running)
         return
+    if EXE:
+        quit_browser_version()
     update_at_start()
     # Vừa cập nhật xong thì chờ lấy lại đúng cổng cũ để trang đang mở tự nối lại.
     for port in [again] * 10 * bool(again) + list(range(PORT, PORT + 20)):
@@ -1523,7 +1560,11 @@ def main():
           "  Bấm Thoát trên trang để tắt.\n", flush=True)
     FRESH.unlink(missing_ok=True)
     threading.Thread(target=quit_when_unused, daemon=True).start()
-    if not os.environ.get("DVB_NO_BROWSER") and port != again:
+    if show:
+        SHOW.append(show)
+    if ready:
+        ready(url)
+    elif not os.environ.get("DVB_NO_BROWSER") and port != again:
         threading.Timer(0.6, webbrowser.open, [url]).start()
     try:
         server.serve_forever()

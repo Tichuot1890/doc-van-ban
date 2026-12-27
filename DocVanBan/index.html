@@ -479,7 +479,7 @@ const say=m=>{$('live').textContent=m};
 const num=n=>n.toLocaleString('vi-VN');
 const long=s=>{s=Math.round(s);return s<60?s+' giây':Math.floor(s/60)+' phút'+(s%60?' '+s%60+' giây':'')};
 const clock=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-const OFF='Chương trình đã tắt. Mở lại CHAY.bat rồi tải lại trang này.';
+const OFF='Chương trình đã tắt. Hãy mở lại chương trình.';
 async function api(u,b){
   let r;try{r=await fetch(u,b&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch{throw Error(OFF)}
   const d=await r.json();if(!r.ok)throw Error(d.error);return d}
@@ -724,7 +724,7 @@ function progressOf(b){
   if(run){
     m=pausing?'Đang dừng lại':{download:'Đang tải bộ giọng về máy, chỉ tải một lần.'+(l?.mb?` Đã tải ${num(l.mb)} MB.`:''),loading:'Đang mở bộ giọng',waiting:'Đang chờ lượt đọc khác xong',saving:'Đang lưu file'}[l?.state]
       ||`Xong ${num(done.length)} trong ${count(done.length+todo.length)}.`+(l?.left?` Còn khoảng ${hours(l.left)}.`:' Đang tính thời gian còn lại.');
-    m+=` Giọng ${b.settings.voice}. Bạn có thể đóng trang này, sách vẫn đọc tiếp.`}
+    m+=` Giọng ${b.settings.voice}. Bạn có thể đóng cửa sổ này, sách vẫn đọc tiếp.`}
   else if(todo.length)m=(done.length?`Đã xong ${count(done.length)}. `:'')+`Sẽ đọc ${count(todo.length)}, ${num(chars)} ký tự, nghe khoảng ${listen(chars)}.`;
   else m=done.length?`Đã xong ${count(done.length)}. File nằm trong KetQua, thư mục ${b.folder}.`:'Chưa chọn chương nào.';
   if(b.state==='error')m='Đã dừng: '+b.error+' '+m;
@@ -767,7 +767,7 @@ $('quit').onclick=async()=>{
   try{await api('/api/quit',{})}catch(e){return fail(e.message)}
   stay.close();A.pause();D.pause();
   const b=el('div','bye'),h=el('h1','','Đã thoát chương trình');h.tabIndex=-1;
-  b.append(h,el('p','','Bạn có thể đóng thẻ này. Muốn dùng lại, bấm đúp CHAY.bat.'));
+  b.append(h,el('p','','Bạn có thể đóng cửa sổ này.'));
   for(const e of document.body.children)e.hidden=true;document.body.append(b);h.focus()};
 
 /* ---- phiên bản ---- */
@@ -791,7 +791,7 @@ async function auto(n){
 async function comeBack(v){
   for(let i=0;i<240;i++){await new Promise(r=>setTimeout(r,1000));
     try{if((await(await fetch('/api/version')).json()).version===v){location.reload();return new Promise(()=>{})}}catch{}}
-  throw Error('Chương trình chưa mở lại. Hãy chạy lại CHAY.bat.')}
+  throw Error('Chương trình chưa mở lại. Hãy tự mở lại chương trình.')}
 /* Trang mở lâu: thỉnh thoảng xem lại, chỉ cập nhật khi không ai đang dùng. */
 setInterval(()=>{if(free()&&Date.now()-touched>3e5)look(true)},18e5);
 async function look(quiet){

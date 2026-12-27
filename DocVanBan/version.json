@@ -1,6 +1,13 @@
 {
-  "version": "1.9.0",
+  "version": "1.10.0",
   "history": [
+    {
+      "version": "1.10.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Có bộ cài .exe: cửa sổ riêng, kèm sẵn bộ giọng, chạy không cần mạng"
+      ]
+    },
     {
       "version": "1.9.0",
       "date": "27/12/2026",
