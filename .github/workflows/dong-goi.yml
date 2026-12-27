@@ -2,7 +2,7 @@ name: Đóng gói bộ cài Windows
 on:
   push:
     branches: [dong-goi]
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -52,7 +52,7 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Không đổi được độ phân giải" }
           python dong-goi/thu.py
       - name: Ghi kết quả thử vào nhánh ket-qua-thu
-        if: always()
+        if: always() && github.event_name == 'push'
         run: |
           if (-not (Test-Path ket-qua)) { exit 0 }
           cd ket-qua
@@ -64,8 +64,15 @@ jobs:
         run: |
           Remove-NetFirewallRule -DisplayName "chan" -ErrorAction SilentlyContinue
           python dong-goi/thu_cap_nhat.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocVanBan-Setup
+          path: ra/DocVanBan-Setup.exe
+          compression-level: 0
       - name: Phát hành
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" ra/DocVanBan-Setup.exe --title "Đọc Văn Bản ${{ github.ref_name }}" --notes-file dong-goi/ghi-chu.md
+        run: |
+          $v = "v" + (Get-Content DocVanBan/version.json -Raw -Encoding utf8 | ConvertFrom-Json).version
+          gh release create $v ra/DocVanBan-Setup.exe --target ${{ github.sha }} --title "Đọc Văn Bản $v" --notes-file dong-goi/ghi-chu.md
