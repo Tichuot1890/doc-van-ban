@@ -14,14 +14,17 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.request
 import uuid
 import webbrowser
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 LOCAL = os.environ.get("LOCALAPPDATA")
@@ -413,34 +416,45 @@ class Reader:
         self.mode = mode
         (DATA / f"ready-{mode}").touch()
 
-    def speak(self, job):
-        from vieneu_utils.core_utils import gaps_to_silence, join_audio_chunks
-        from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps
+    def prepare(self, job):
         first = not (DATA / f"ready-{job['mode']}").exists()
         job["base"] = models_size() if first else 0
         job["state"] = "download" if first else "loading"
         self.load(job["mode"])
-        chunks, gaps = normalize_to_chunks_v3_with_gaps(job["text"], max_chars=256)
-        if not chunks:
-            raise ValueError("Văn bản không có chữ nào để đọc.")
-        job.update(state="reading", total=len(chunks), started=time.time())
-        emb, codes = self.tts._resolve_ref(STYLE.get(job["voice"], {}).get("base", job["voice"]), None, False, True)
-        sampling = dict(temperature=0.8, top_k=25, top_p=0.95, max_new_frames=300,
-                        repetition_penalty=1.2)
+
+    def synth(self, job, text):
+        """Đọc text thành âm thanh gốc. Trả về None nếu người dùng dừng."""
         from vieneu._v3_turbo_engine.rep_history import DEFAULT_REP_WINDOW
-        sampling["repetition_window"] = DEFAULT_REP_WINDOW
+        from vieneu_utils.core_utils import gaps_to_silence, join_audio_chunks
+        from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps
+        chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=256)
+        job.update(state="reading", done=0, total=len(chunks), started=time.time())
+        if not chunks:
+            return np.zeros(0, np.float32)
+        base = STYLE.get(job["voice"], {}).get("base", job["voice"])
+        emb, codes = self.tts._resolve_ref(base, None, False, True)
+        sampling = dict(temperature=0.8, top_k=25, top_p=0.95, max_new_frames=300,
+                        repetition_penalty=1.2, repetition_window=DEFAULT_REP_WINDOW)
         parts = []
         for c in chunks:
             if job["cancel"]:
-                job["state"] = "cancelled"
-                return
+                return None
             parts += self.tts._infer_chunks([c], emb, codes, True, 1, sampling)
             job["done"] += 1
+        audio = join_audio_chunks(parts, self.tts.sample_rate, silence_ps=gaps_to_silence(gaps))
+        return np.asarray(self.tts._apply_watermark(audio), np.float32)
+
+    def speak(self, job):
+        self.prepare(job)
+        audio = self.synth(job, job["text"])
+        if audio is None:
+            job["state"] = "cancelled"
+            return
+        if not job["total"]:
+            raise ValueError("Văn bản không có chữ nào để đọc.")
         sr = self.tts.sample_rate
         job["state"] = "saving"
-        audio = join_audio_chunks(parts, sr, silence_ps=gaps_to_silence(gaps))
-        audio = self.tts._apply_watermark(audio)
-        audio = shape(np.asarray(audio, np.float32), job, sr)
+        audio = shape(audio, job, sr)
         if not len(audio):
             raise ValueError("Không tạo được âm thanh từ văn bản này.")
         seconds = round(len(audio) / sr, 1)
@@ -479,8 +493,13 @@ def explain(e):
     return f"Có lỗi khi đọc: {text[:300]}"
 
 
+WAITING = []
+
+
 def run(job):
+    WAITING.append(job)
     with READER.lock:
+        WAITING.remove(job)
         if job["cancel"]:
             job["state"] = "cancelled"
             return
@@ -489,6 +508,557 @@ def run(job):
         except BaseException as e:
             traceback.print_exc()
             job.update(state="error", error=explain(e))
+
+
+# ---------------------------------------------------------------- mở sách
+MAX_BOOK = 100_000_000
+NUMBER = (r"(\d+|[ivxlcdm]+|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|nhất|nhì|cuối)")
+CHAPTER = re.compile(rf"(chương|hồi|phần|quyển|tập|bài|chapter|part)\s+(thứ\s+)?{NUMBER}\b", re.I)
+SPECIAL = re.compile(r"(lời (nói đầu|mở đầu|tựa|giới thiệu|bạt|kết|cảm ơn|tác giả|nhà xuất bản|người dịch)"
+                     r"|mở đầu|dẫn nhập|vĩ thanh|kết luận|phụ lục|ngoại truyện|đoạn kết|prologue|epilogue)"
+                     r"(\s*[:.\-].*)?", re.I)
+END = tuple(".!?…:;,\"”’»)")
+
+
+class Html(HTMLParser):
+    BLOCK = {"p", "div", "br", "li", "tr", "blockquote", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "hr"}
+    SKIP = {"script", "style", "head", "title", "rt", "rp"}
+
+    def __init__(self):
+        super().__init__()
+        self.paras, self.buffer, self.skip, self.head = [], [], 0, False
+
+    def flush(self):
+        text = " ".join("".join(self.buffer).split())
+        if text:
+            self.paras.append((self.head, text))
+        self.buffer = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        if tag in self.BLOCK:
+            if tag == "br" and self.head:
+                self.buffer.append(" ")
+                return
+            self.flush()
+            self.head = tag in ("h1", "h2")
+
+    def handle_startendtag(self, tag, attrs):
+        if tag not in self.SKIP:
+            self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        if tag in self.BLOCK and tag != "br":
+            self.flush()
+            self.head = False
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.buffer.append(data)
+
+
+def open_zip(body):
+    try:
+        z = zipfile.ZipFile(io.BytesIO(body))
+    except zipfile.BadZipFile:
+        raise ValueError("File bị hỏng, không mở được.") from None
+    if sum(i.file_size for i in z.infolist()) > 1_000_000_000:
+        raise ValueError("File quá lớn.")
+    return z
+
+
+def from_txt(body):
+    if body[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = body.decode("utf-16", "replace")
+    else:
+        try:
+            text = body.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = body.decode("cp1258", "replace")
+    lines = [x.strip() for x in text.splitlines()]
+    return [(False, x) for x in lines if x] if not wrapped(lines) else join_lines(lines)
+
+
+def wrapped(lines):
+    """Văn bản bị ngắt dòng cứng: nhiều dòng dài gần bằng nhau và không kết thúc câu."""
+    full = [x for x in lines if len(x) > 40]
+    if len(full) < 20:
+        return False
+    return max(map(len, full)) < 130 and sum(not x.endswith(END) for x in full) > 0.6 * len(full)
+
+
+def join_lines(lines):
+    out, buffer = [], ""
+    usual = sorted(len(x) for x in lines if x)
+    usual = usual[int(len(usual) * 0.8)] if usual else 0
+    for x in lines + [""]:
+        title = bool(is_title(x))
+        if buffer and (not x or title or is_title(buffer)):
+            out.append((False, buffer))
+            buffer = ""
+        if not x:
+            continue
+        if buffer.endswith("-") and buffer[-2:-1].isalpha() and x[0].islower():
+            buffer = buffer[:-1] + x
+        else:
+            buffer = f"{buffer} {x}".strip()
+        subtitle = (out and buffer == x and CHAPTER.fullmatch(out[-1][1].rstrip(" .:"))
+                    and len(x) <= 80 and not x.endswith(END))
+        if (subtitle or x.endswith((".", "!", "?", "…", "”", '"', ":"))) and len(x) < usual * 0.85:
+            out.append((False, buffer))
+            buffer = ""
+    return out
+
+
+def from_docx(body):
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+    z = open_zip(body)
+    try:
+        root = ET.fromstring(z.read("word/document.xml"))
+    except (KeyError, ET.ParseError):
+        raise ValueError("File Word bị hỏng, không mở được.") from None
+    heads = set()
+    if "word/styles.xml" in z.namelist():
+        for st in ET.fromstring(z.read("word/styles.xml")).iter(w + "style"):
+            name = st.find(w + "name")
+            if name is not None and re.fullmatch(r"heading [12]", name.get(w + "val", ""), re.I):
+                heads.add(st.get(w + "styleId"))
+
+    def text_of(node):
+        if node.tag == w + "t":
+            return node.text or ""
+        if node.tag in (w + "tab", w + "br", w + "cr"):
+            return " "
+        if node.tag == fallback:
+            return ""
+        return "".join(text_of(k) for k in node if k.tag != w + "p")
+
+    out = []
+    for para in root.iter(w + "p"):
+        text = " ".join(text_of(para).split())
+        kind = para.find(f"{w}pPr/{w}pStyle")
+        if text:
+            out.append((kind is not None and kind.get(w + "val") in heads, text))
+    return out
+
+
+def from_epub(body):
+    z = open_zip(body)
+    names = set(z.namelist())
+    try:
+        box = ET.fromstring(z.read("META-INF/container.xml"))
+        opf = next(e.get("full-path") for e in box.iter() if e.tag.endswith("rootfile"))
+        pack = ET.fromstring(z.read(opf))
+    except (KeyError, StopIteration, ET.ParseError):
+        raise ValueError("File EPUB bị hỏng, không mở được.") from None
+    folder = opf.rpartition("/")[0]
+    items = {e.get("id"): e for e in pack.iter() if e.tag.endswith("}item")}
+    locked = z.read("META-INF/encryption.xml").decode("utf-8", "replace") if "META-INF/encryption.xml" in names else ""
+    title = next((e.text for e in pack.iter() if e.tag.endswith("}title") and e.text), "")
+    out = []
+    for ref in (e for e in pack.iter() if e.tag.endswith("}itemref")):
+        item = items.get(ref.get("idref"))
+        if item is None or "nav" in (item.get("properties") or "").split():
+            continue
+        path = os.path.normpath(os.path.join(folder, unquote(item.get("href", "")))).replace("\\", "/")
+        if path not in names:
+            continue
+        if item.get("href", "") in locked:
+            raise ValueError("Sách này có khoá bản quyền nên không mở được.")
+        page = Html()
+        page.feed(z.read(path).decode("utf-8", "replace"))
+        page.flush()
+        out += page.paras
+    return out, title
+
+
+def from_pdf(body):
+    import pypdfium2 as pdfium
+    try:
+        pdf = pdfium.PdfDocument(body)
+    except pdfium.PdfiumError as e:
+        locked = "password" in str(e).lower()
+        raise ValueError("PDF này có mật khẩu nên không mở được." if locked
+                         else "File PDF bị hỏng, không mở được.") from None
+    pages = []
+    for page in pdf:
+        text = page.get_textpage().get_text_range()
+        text = text.replace("\ufffe", "").replace("\xad", "")
+        pages.append([" ".join(x.split()) for x in text.splitlines()])
+        page.close()
+    pdf.close()
+    if sum(len(x) for page in pages for x in page) < 40 * len(pages):
+        raise ValueError("PDF này là ảnh chụp hoặc bản quét, không có chữ để đọc. "
+                         "Hãy tìm bản PDF có chữ, Word hoặc EPUB.")
+    # Bỏ số trang và dòng đầu, cuối trang lặp lại.
+    edge = {}
+    bare = [re.sub(r"\d+", "#", x) for page in pages for x in {*page[:2], *page[-2:]}]
+    for x in bare:
+        edge[x] = edge.get(x, 0) + 1
+    often = max(4, len(pages) * 0.2)
+    lines = []
+    for page in pages:
+        page = [x for x in page if x]
+        for i, x in enumerate(page):
+            near = i < 2 or i >= len(page) - 2
+            key = re.sub(r"\d+", "#", x)
+            if near and (re.fullmatch(r"[-–\s]*\d+[-–\s]*", x)
+                         or edge.get(key, 0) >= often and not (is_title(x) and i < 2)):
+                continue
+            lines.append(x)
+    return join_lines(lines)
+
+
+def is_title(x):
+    if not x or len(x) > 110:
+        return False
+    if SPECIAL.fullmatch(x):
+        return True
+    m = CHAPTER.match(x)
+    if not m:
+        return False
+    rest = x[m.end():].strip()
+    # "Phần hai của câu chuyện là..." là câu văn, không phải tên chương.
+    return not rest or not rest[0].islower() and not (rest[0] in ",;" or len(x) > 60 and x.endswith("."))
+
+
+def split_chapters(paras):
+    paras = [(h, unicodedata.normalize("NFC", re.sub(r"[\x00-\x1f\u200b\ufeff]", " ", t)).strip()) for h, t in paras]
+    paras = [(h and len(t) <= 160, t) for h, t in paras
+             if t and not re.fullmatch(r"mục lục\W*", t, re.I)]
+    found, title, lines = [], "", []
+    for head, text in paras:
+        if head or is_title(text):
+            found.append([title, lines])
+            title, lines = re.sub(r"[\s.…_]{3,}\d+$", "", text).strip(), []
+        elif title and not lines and CHAPTER.fullmatch(title.rstrip(" .:")) and len(text) <= 80 and not text.endswith(END):
+            title = f"{title.rstrip(' .:')}: {text}"
+        else:
+            lines.append(text)
+    found.append([title, lines])
+    key = [(m.group(0) if (m := CHAPTER.match(t)) else t).lower() for t, _ in found]
+    chapters, above = [], ""
+    for i, (title, lines) in enumerate(found):
+        if not lines:
+            # Dòng mục lục thì bỏ; tên phần lớn thì ghép vào chương ngay sau.
+            if title and key[i] not in key[i + 1:]:
+                above = f"{above}{title}. "
+            continue
+        body = "\n".join(lines)
+        if not title and not chapters:
+            title = "Phần đầu sách"
+            if len(body) < 60 and len(found) > 2:
+                continue  # Chỉ là tên sách ở trang đầu.
+        chapters.append((above + title, body))
+        above = ""
+    if above and not chapters:
+        chapters.append(("Phần đầu sách", above))
+    single = len(chapters) == 1
+    out = []
+    for title, body in chapters:
+        pieces = pack(body, 15_000 if single else 60_000)
+        for n, piece in enumerate(pieces, 1):
+            name = title if len(pieces) == 1 else f"Phần {n}" if single else f"{title} ({n})"
+            out.append({"title": name[:200], "text": piece})
+    return out
+
+
+def pack(text, limit):
+    """Chia text thành các đoạn không quá limit ký tự, ưu tiên cắt ở chỗ xuống dòng rồi tới hết câu."""
+    units = []
+    for para in text.split("\n"):
+        if len(para) <= limit:
+            units.append(para + "\n")
+            continue
+        for part in re.split(r"(?<=[.!?…])\s+", para):
+            while len(part) > limit:
+                cut = part.rfind(" ", limit // 2, limit)
+                cut = cut if cut > 0 else limit
+                units.append(part[:cut] + " ")
+                part = part[cut:].lstrip()
+            units.append(part + " ")
+        units[-1] = units[-1].rstrip() + "\n"
+    out = [""]
+    for u in units:
+        if out[-1] and len(out[-1]) + len(u) > limit + 1:
+            out.append("")
+        out[-1] += u
+    return [x.strip() for x in out if x.strip()]
+
+
+def open_book(name, body):
+    stem, _, kind = name.rpartition(".")
+    kind, title = kind.lower(), ""
+    if kind == "txt":
+        paras = from_txt(body)
+    elif kind == "docx":
+        paras = from_docx(body)
+    elif kind == "epub":
+        paras, title = from_epub(body)
+    elif kind == "pdf":
+        paras = from_pdf(body)
+    elif kind == "doc":
+        raise ValueError("File .doc đời cũ chưa đọc được. Hãy mở bằng Word và lưu thành .docx.")
+    else:
+        raise ValueError("Chỉ mở được file TXT, Word (.docx), PDF và EPUB.")
+    parts = split_chapters(paras)
+    text = "".join(x["text"] for x in parts)
+    if not re.search(r"\w", text):
+        raise ValueError("Không tìm thấy chữ nào trong file này.")
+    letters = sum(c.isalpha() for c in text)
+    marks = sum("\u1ea0" <= c <= "\u1ef9" or c in "đĐăĂơƠưƯ" for c in text)
+    warning = ""
+    if marks < letters * 0.03:
+        warning = ("Chữ trong file có vẻ không phải tiếng Việt, hoặc dùng phông cũ như VNI, TCVN3 nên sẽ đọc sai. "
+                   "Hãy xem kỹ dòng trích ở mỗi chương trước khi đọc.")
+    return " ".join((title or stem).split())[:120] or "Sách", parts, warning
+
+
+# ---------------------------------------------------------------- đọc sách
+BOOKS_DIR = DATA / "books"
+BOOKS_DIR.mkdir(exist_ok=True)
+BOOKS = {}
+BOOKS_LOCK = threading.RLock()
+BLOCK = 1500
+
+
+def write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    for tries in range(20):
+        try:
+            return tmp.replace(path)
+        except PermissionError:  # Phần mềm diệt virus đang mở file.
+            if tries == 19:
+                raise
+            time.sleep(0.1)
+
+
+def keep_book(book):
+    with BOOKS_LOCK:
+        write_json(BOOKS_DIR / book["id"] / "book.json", {k: v for k, v in book.items() if k != "live"})
+
+
+def load_books():
+    for path in BOOKS_DIR.glob("*/book.json"):
+        try:
+            book = json.loads(path.read_text(encoding="utf-8"))
+            if book["state"] == "running":
+                book["state"] = "paused"
+            BOOKS[book["id"]] = book | {"live": None}
+        except (OSError, ValueError, KeyError, TypeError):
+            traceback.print_exc()
+
+
+def running_book():
+    return next((b for b in list(BOOKS.values()) if b["state"] == "running"), None)
+
+
+def add_book(name, body):
+    title, parts, warning = open_book(name, body)
+    book = {"id": uuid.uuid4().hex, "title": title, "warning": warning, "state": "new", "error": "",
+            "created": int(time.time() * 1000), "folder": "", "settings": None, "live": None,
+            "parts": [{"title": x["title"], "chars": len(x["text"]), "about": x["text"][:140].replace("\n", " "),
+                       "pick": True, "file": "", "seconds": 0, "wave": [], "blocks": []} for x in parts]}
+    folder = BOOKS_DIR / book["id"]
+    folder.mkdir()
+    write_json(folder / "text.json", [x["text"] for x in parts])
+    keep_book(book)
+    BOOKS[book["id"]] = book
+    return book
+
+
+def brief(book):
+    picked = [x for x in book["parts"] if x["pick"] or x["file"]]
+    return {"id": book["id"], "title": book["title"], "state": book["state"],
+            "done": sum(bool(x["file"]) for x in picked), "total": len(picked), "created": book["created"]}
+
+
+def book_view(book):
+    view = {k: book[k] for k in ("id", "title", "state", "error", "warning", "settings", "folder")}
+    view["parts"] = [{k: x[k] for k in ("title", "chars", "about", "pick", "seconds", "wave")}
+                     | {"file": bool(x["file"]) and (OUT / x["file"]).exists(), "lost": bool(x["file"])}
+                     for x in book["parts"]]
+    live = book["live"]
+    if live and book["state"] == "running":
+        view["live"] = {k: live[k] for k in ("state", "part", "percent", "left")}
+        if live["state"] == "download":
+            view["live"]["mb"] = max(0, models_size() - live["base"]) // 1_000_000
+    return view
+
+
+def safe_name(text, limit):
+    text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", text)
+    text = " ".join(text.split())[:limit].strip(" .")
+    return f"_{text}" if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)", text, re.I) else text or "Sách"
+
+
+def start_book(book, data):
+    picks = data.get("parts")
+    settings = {k: data.get(k) for k in ("voice", "mode")}
+    settings |= {"speed": float(data.get("speed", 1)), "pitch": float(data.get("pitch", 0))}
+    if (not isinstance(picks, list) or settings["voice"] not in NAMES or settings["mode"] not in MODES
+            or not 0.5 <= settings["speed"] <= 2 or not -6 <= settings["pitch"] <= 6):
+        raise ValueError("Lựa chọn không hợp lệ.")
+    with BOOKS_LOCK:
+        other = running_book()
+        if other:
+            raise ValueError(f"Đang đọc cuốn “{other['title']}”. Hãy tạm dừng cuốn đó trước.")
+        for i, part in enumerate(book["parts"]):
+            if part["file"] and not (OUT / part["file"]).exists() and i in picks:
+                part.update(file="", blocks=[])
+            part["pick"] = i in picks or bool(part["file"])
+        if not any(x["pick"] and not x["file"] for x in book["parts"]):
+            raise ValueError("Hãy chọn ít nhất một chương để đọc.")
+        if book["settings"] != settings:
+            # Đổi giọng thì đọc lại từ đầu chương đang dở, các chương xong vẫn giữ.
+            for part in book["parts"]:
+                if not part["file"]:
+                    part["blocks"] = []
+            shutil.rmtree(BOOKS_DIR / book["id"] / "work", ignore_errors=True)
+        title = " ".join(str(data.get("title") or book["title"]).split())[:120]
+        if not book["folder"]:
+            book["title"] = title or book["title"]
+            name, n = safe_name(book["title"], 80), 1
+            while (OUT / (name if n == 1 else f"{name} ({n})")).exists():
+                n += 1
+            book["folder"] = name if n == 1 else f"{name} ({n})"
+        book.update(settings=settings, state="running", error="")
+        book["live"] = {**settings, "state": "waiting",
+                        "part": next(i for i, x in enumerate(book["parts"]) if x["pick"] and not x["file"]), "percent": 0, "left": 0,
+                        "cancel": False, "done": 0, "total": 0, "base": 0, "started": 0}
+        keep_book(book)
+    threading.Thread(target=run_book, args=(book,), daemon=True).start()
+
+
+def stay_awake(on):
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
+def run_book(book):
+    live = book["live"]
+    try:
+        stay_awake(True)
+        texts = json.loads((BOOKS_DIR / book["id"] / "text.json").read_text(encoding="utf-8"))
+        jobs = [i for i, x in enumerate(book["parts"]) if x["pick"] and not x["file"]]
+        clock = {"spent": 0.0, "chars": 0}
+        for n, i in enumerate(jobs):
+            after = sum(book["parts"][k]["chars"] for k in jobs[n + 1:])
+            if not read_part(book, i, texts[i], after, clock):
+                book["state"] = "paused"
+                return
+        book["state"] = "done"
+    except BaseException as e:
+        traceback.print_exc()
+        book.update(state="error", error=explain(e))
+    finally:
+        stay_awake(False)
+        try:
+            keep_book(book)
+        except OSError:
+            traceback.print_exc()
+
+
+def read_part(book, index, text, after, clock):
+    part, live = book["parts"][index], book["live"]
+    work = BOOKS_DIR / book["id"] / "work"
+    work.mkdir(exist_ok=True)
+    title = part["title"].rstrip(" .:")
+    # Phần chia theo độ dài không có tên thật, nên không đọc tên lên.
+    intro = "" if re.fullmatch(r"Phần đầu sách|Phần \d+", title) and len(text) > 200 else f"{title}.\n"
+    blocks = pack(intro + text, BLOCK)
+    for b, block in enumerate(blocks):
+        path = work / f"{index}-{b}.npy"
+        left = sum(map(len, blocks[b:])) + after
+        live.update(part=index, percent=round(100 * b / len(blocks)))
+        if clock["chars"]:
+            live["left"] = round(clock["spent"] / clock["chars"] * left)
+        if b < len(part["blocks"]) and path.exists():
+            continue
+        del part["blocks"][b:]
+        live["state"] = "waiting"
+        while WAITING and not live["cancel"]:
+            time.sleep(0.1)
+        with READER.lock:
+            if live["cancel"]:
+                return False
+            READER.prepare(live)
+            began = time.time()
+            audio = READER.synth(live, block)
+            if audio is None:
+                return False
+            sr = READER.tts.sample_rate
+            audio = shape(audio, live, sr) if len(audio) else np.zeros(sr // 10, np.float32)
+        clock["spent"] += time.time() - began
+        clock["chars"] += len(block)
+        audio = np.pad(audio, (0, int(sr * 0.45)))
+        peak = max(float(np.abs(audio).max()), 1e-4)
+        tmp = work / "block.tmp"
+        with open(tmp, "wb") as f:
+            np.save(f, np.round(audio / peak * 32767).astype(np.int16))
+        tmp.replace(path)
+        part["blocks"].append({"peak": peak, "size": len(audio)})
+        book["rate"] = sr
+        keep_book(book)
+    live.update(state="saving", percent=100)
+    join_part(book, index, work)
+    keep_book(book)
+    for path in work.glob(f"{index}-*.npy"):
+        path.unlink(missing_ok=True)
+    return True
+
+
+def id3(title, album, track):
+    def frame(kind, text):
+        data = b"\x01" + text.encode("utf-16")
+        return kind + len(data).to_bytes(4, "big") + b"\0\0" + data
+    body = frame(b"TIT2", title) + frame(b"TALB", album) + frame(b"TRCK", track)
+    size = bytes(len(body) >> k & 0x7F for k in (21, 14, 7, 0))
+    return b"ID3\x03\0\0" + size + body
+
+
+def join_part(book, index, work):
+    """Ghép các đoạn thành một file MP3, mỗi lúc chỉ giữ một đoạn trong bộ nhớ."""
+    import lameenc
+    part, sr = book["parts"][index], book["rate"]
+    top = max(x["peak"] for x in part["blocks"])
+    total = sum(x["size"] for x in part["blocks"])
+    enc = lameenc.Encoder()
+    enc.set_bit_rate(128)
+    enc.set_in_sample_rate(sr)
+    enc.set_channels(1)
+    enc.set_quality(2)
+    enc.silence()
+    folder = OUT / book["folder"]
+    folder.mkdir(parents=True, exist_ok=True)
+    digits = max(2, len(str(len(book["parts"]))))
+    name = f"{index + 1:0{digits}} {safe_name(part['title'], 70)}.mp3"
+    tmp, level = folder / "dang-luu.tmp", []
+    with open(tmp, "wb") as f:
+        f.write(id3(part["title"], book["title"], f"{index + 1}/{len(book['parts'])}"))
+        for b, info in enumerate(part["blocks"]):
+            x = np.load(work / f"{index}-{b}.npy").astype(np.float32) * (0.92 * info["peak"] / top)
+            f.write(bytes(enc.encode(x.astype("<i2").tobytes())))
+            level += [float(np.sqrt(np.mean((k / 32768) ** 2))) for k in np.array_split(x, max(1, len(x) // (sr // 4)))]
+        f.write(bytes(enc.flush()))
+    tmp.replace(folder / name)
+    level = np.array(level)
+    wave = [float(k.mean()) for k in np.array_split(level, min(160, len(level)))]
+    part.update(file=f"{book['folder']}/{name}", seconds=round(total / sr, 1), blocks=[],
+                wave=[round(100 * k / (max(wave) or 1)) for k in wave])
+
+
+def delete_book(book):
+    if book["state"] == "running":
+        raise ValueError("Hãy tạm dừng cuốn này trước khi xoá.")
+    BOOKS.pop(book["id"], None)
+    shutil.rmtree(BOOKS_DIR / book["id"], ignore_errors=True)
 
 
 def voices():
@@ -513,10 +1083,11 @@ def voices():
 
 VOICES = voices()
 NAMES = {v["name"] for v in VOICES}
+load_books()
 
 
 # ---------------------------------------------------------------- cập nhật
-ALLOWED = re.compile(r"(app\.py|index\.html|version\.json|requirements\.txt|CHAY\.bat|HUONG-DAN\.txt"
+ALLOWED = re.compile(r"(\w+\.py|index\.html|version\.json|requirements\.txt|CHAY\.bat|HUONG-DAN\.txt"
                      r"|fonts/[\w.-]+\.(woff2|txt))")
 
 
@@ -625,7 +1196,7 @@ def quit_when_unused():
     unused = 0
     while unused < 30:
         time.sleep(10)
-        unused = 0 if PAGES or READER.lock.locked() else unused + 1
+        unused = 0 if PAGES or READER.lock.locked() or running_book() else unused + 1
     os._exit(0)
 
 
@@ -709,6 +1280,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, online_version())
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
+        if url.path == "/api/books":
+            return self.send(200, sorted(map(brief, list(BOOKS.values())), key=lambda b: -b["created"]))
+        if url.path == "/api/book":
+            book = BOOKS.get(q.get("id"))
+            return self.send(200, book_view(book)) if book else self.send(404, {"error": "Không tìm thấy cuốn sách này."})
         if url.path == "/api/recordings":
             return self.send(200, recordings())
         if url.path == "/api/voices":
@@ -725,7 +1301,12 @@ class Handler(BaseHTTPRequestHandler):
                 view["left"] = round(each * (job["total"] - job["done"]))
             return self.send(200, view)
         if url.path == "/api/audio":
-            if "id" in q:
+            if "book" in q:
+                book, n = BOOKS.get(q["book"]), q.get("part", "")
+                parts = book["parts"] if book else []
+                file = parts[int(n)]["file"] if re.fullmatch(r"\d{1,6}", n) and int(n) < len(parts) else ""
+                path = OUT / file if file else None
+            elif "id" in q:
                 path = (JOBS.get(q["id"]) or {}).get("path")
             else:
                 path = next((p for p in OUT.iterdir() if p.name == q.get("name")
@@ -760,6 +1341,8 @@ class Handler(BaseHTTPRequestHandler):
             info, files = read_update(body)
             if not apply:
                 return self.send(200, info)
+            if running_book():
+                raise ValueError("Đang đọc sách. Hãy tạm dừng cuốn sách rồi cập nhật.")
             if not READER.lock.acquire(blocking=False):
                 raise ValueError("Đang đọc văn bản. Hãy chờ xong hoặc bấm Dừng rồi cập nhật.")
             try:
@@ -772,10 +1355,45 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, info)
         threading.Timer(0.5, restart, [self.server.server_port]).start()
 
+    def import_book(self, size):
+        if size > MAX_BOOK:
+            self.close_connection = True
+            return self.send(400, {"error": "File lớn quá 100 MB nên không mở được."})
+        body = self.rfile.read(size)
+        try:
+            book = add_book(unquote(self.headers.get("X-Name", "")), body)
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        except Exception as e:
+            traceback.print_exc()
+            return self.send(400, {"error": f"Không mở được file này. ({type(e).__name__})"})
+        self.send(200, book_view(book))
+
+    def book_action(self, action, data):
+        book = BOOKS.get(data.get("id"))
+        if not book:
+            return self.send(404, {"error": "Không tìm thấy cuốn sách này."})
+        try:
+            if action == "start":
+                start_book(book, data)
+            elif action == "pause":
+                if book["live"]:
+                    book["live"]["cancel"] = True
+            elif action == "delete":
+                delete_book(book)
+                return self.send(200, {})
+            else:
+                return self.send(404, {"error": "not found"})
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        self.send(200, book_view(book))
+
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
         if self.local() and self.path in ("/api/update/check", "/api/update/apply", "/api/update/download"):
             return self.update(size, not self.path.endswith("check"), self.path.endswith("download"))
+        if self.local() and self.path == "/api/book/import":
+            return self.import_book(size)
         if not self.local() or size > MAX_TEXT * 8:
             self.close_connection = True
             return self.send(403, {"error": "Văn bản quá dài hoặc yêu cầu không hợp lệ."})
@@ -786,6 +1404,8 @@ class Handler(BaseHTTPRequestHandler):
                 if job:
                     job["cancel"] = True
                 return self.send(200, {})
+            if self.path.startswith("/api/book/"):
+                return self.book_action(self.path[10:], data)
             if self.path == "/api/quit":
                 self.send(200, {})
                 threading.Timer(0.3, os._exit, [0]).start()

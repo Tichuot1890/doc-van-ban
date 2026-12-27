@@ -19,6 +19,15 @@ PHÍM TẮT
 - Tab: đi qua các mục. Mũi tên lên xuống: đổi giọng.
 - Mũi tên trái phải trên sóng âm: tua.
 
+ĐỌC CẢ CUỐN SÁCH
+1. Bấm "Cả cuốn sách", chọn file TXT, Word (.docx), EPUB hoặc PDF có chữ.
+2. Xem lại danh sách chương, bỏ chọn phần không muốn đọc.
+3. Chọn giọng rồi bấm "Đọc cuốn sách".
+Mỗi chương là một file MP3 trong KetQua, thư mục mang tên sách.
+Có thể đóng trang, tạm dừng hoặc tắt máy. Lần sau mở lại bấm "Đọc tiếp".
+Máy tự không ngủ khi đang đọc sách, nhưng gập máy tính xách tay thì vẫn có thể ngủ.
+PDF quét từ sách giấy không có chữ nên không đọc được.
+
 GIỌNG PHONG CÁCH
 20 giọng như Robot tinh nghịch, Thuyết minh kiếm hiệp, Bình luận bóng đá
 được tạo từ các giọng gốc bằng cách đổi độ cao, tốc độ và thêm hiệu ứng.

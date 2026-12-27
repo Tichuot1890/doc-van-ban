@@ -1,6 +1,15 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "history": [
+    {
+      "version": "1.7.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Đọc cả cuốn sách từ file TXT, Word, EPUB và PDF, mỗi chương một file MP3",
+        "Tạm dừng hoặc tắt máy giữa chừng, lần sau đọc tiếp từ chỗ dở",
+        "Máy không tự ngủ khi đang đọc sách"
+      ]
+    },
     {
       "version": "1.6.0",
       "date": "27/12/2026",
