@@ -88,6 +88,7 @@ dialog h2{font-size:1.25rem}
 dialog h3{font-size:1rem;font-weight:600;margin:18px 0 4px}
 dialog h3 small{font-weight:400;color:var(--soft);font-size:.875rem;margin-left:8px}
 dialog ul{margin:0;padding-left:20px}
+.toast{position:fixed;z-index:8;top:20px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:14px 22px;border-radius:12px;background:var(--lamp);color:var(--lamp-ink);font-weight:600;box-shadow:0 14px 36px -8px #000a}
 .upd{margin-top:18px;padding:16px;border-radius:10px;background:var(--desk)}
 .upd p{margin-bottom:12px}
 .upd .bad{color:var(--bad);font-weight:600}
@@ -462,6 +463,7 @@ progress:indeterminate::-moz-progress-bar{background:transparent}
   </div>
   <div id="log"></div>
 </dialog>
+<div class="toast" id="toast" role="status" hidden></div>
 <div class="sr" id="live" role="status"></div>
 <audio id="audio"></audio><audio id="demo"></audio>
 
@@ -779,6 +781,19 @@ async function loadVersion(){
 $('ver').onclick=()=>{$('about').showModal();store.set('seen',version);if(!online)label()};
 function label(){$('vertext').textContent=online?'Có bản mới '+online.version:'Phiên bản '+version;$('ver').classList.toggle('new',!!online)}
 const older=(a,b)=>{a=a.split('.');b=b.split('.');for(let i=0;i<3;i++)if(+a[i]!==+b[i])return +a[i]<+b[i];return false};
+let touched=Date.now();
+for(const n of ['pointerdown','keydown'])addEventListener(n,()=>{touched=Date.now()});
+const free=()=>!busy&&A.paused&&D.paused&&cur?.state!=='running'&&!$('about').open;
+async function auto(n){
+  $('toast').hidden=false;$('toast').textContent=`Đang tự cập nhật lên bản ${n.version}. Trang sẽ tự tải lại.`;
+  try{await api('/api/update/download',{});await comeBack(n.version)}catch(x){upd(x.message,1)}
+  $('toast').hidden=true}
+async function comeBack(v){
+  for(let i=0;i<240;i++){await new Promise(r=>setTimeout(r,1000));
+    try{if((await(await fetch('/api/version')).json()).version===v){location.reload();return new Promise(()=>{})}}catch{}}
+  throw Error('Chương trình chưa mở lại. Hãy chạy lại CHAY.bat.')}
+/* Trang mở lâu: thỉnh thoảng xem lại, chỉ cập nhật khi không ai đang dùng. */
+setInterval(()=>{if(free()&&Date.now()-touched>3e5)look(true)},18e5);
 async function look(quiet){
   $('recheck').disabled=true;if(!quiet)upd('Đang kiểm tra bản mới');
   try{
@@ -788,7 +803,7 @@ async function look(quiet){
       upd(`Đã có bản ${n.version}. Bạn đang dùng bản ${version}. Các file trong KetQua được giữ nguyên.`);
       $('apply').textContent='Cập nhật lên '+n.version;$('apply').hidden=false;$('recheck').hidden=true;
       news(n.history.filter(v=>older(version,v.version)),$('log'));
-      if(quiet)say('Có bản mới '+n.version);
+      if(quiet&&!n.skip&&free())auto(n);
     }else{online=null;$('apply').hidden=true;upd(`Bạn đang dùng bản mới nhất, ${version}.`)}
   }catch(x){upd(x.message,!quiet)}
   $('recheck').disabled=false}
@@ -807,9 +822,7 @@ $('apply').onclick=async()=>{
   try{
     upd(zip?'Đang cập nhật':'Đang tải bản mới');
     const n=zip?await sendZip('apply'):await api('/api/update/download',{});upd('Đã chép bản mới. Chương trình đang mở lại, trang này sẽ tự tải lại.');
-    for(let i=0;i<240;i++){await new Promise(r=>setTimeout(r,1000));
-      try{if((await(await fetch('/api/version')).json()).version===n.version)return location.reload()}catch{}}
-    upd('Chương trình chưa mở lại. Hãy chạy lại CHAY.bat.',1);
+    await comeBack(n.version);
   }catch(x){upd(x.message,1)}
   $('apply').disabled=$('pickzip').disabled=false};
 

@@ -36,9 +36,37 @@ OUT.mkdir(parents=True, exist_ok=True)
 LOG = DATA / "nhat-ky.txt"
 
 
+BACKUP = DATA / "ban-truoc"
+FRESH = DATA / "vua-cap-nhat.txt"  # Có từ lúc cài bản mới tới khi bản mới chạy được.
+SKIP = DATA / "bo-qua.txt"  # Bản bị lỗi, không tự cài lại nữa.
+
+
+def roll_back():
+    """Bản vừa tự cài không mở được: trả lại bản trước và mở lại."""
+    try:
+        bad = FRESH.read_text(encoding="utf-8")
+        FRESH.unlink()
+        if not (BACKUP / "app.py").exists():
+            return False
+        for path in BACKUP.rglob("*"):
+            if path.is_file():
+                (HERE / path.relative_to(BACKUP)).write_bytes(path.read_bytes())
+        SKIP.write_text(bad, encoding="utf-8")
+        print("Bản", bad, "không mở được, đã trả về bản trước.")
+        os.environ["DVB_UPDATED"] = "1"
+        if sys.platform == "win32":
+            os.startfile(HERE / "CHAY.bat")
+            return True
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    except OSError:
+        return False
+
+
 def show_crash(kind, error, trace):
     """Chạy ngầm thì không có cửa sổ, nên lỗi lúc mở phải hiện bằng hộp thoại."""
     traceback.print_exception(kind, error, trace)
+    if roll_back():
+        return
     if sys.platform == "win32":
         import ctypes
         text = f"Chương trình không mở được.\n\n{kind.__name__}: {str(error)[:400]}\n\nChi tiết: {LOG}"
@@ -1146,18 +1174,19 @@ def fetch(url, limit, timeout):
     return body
 
 
-def online_version():
+def online_version(timeout=8):
     try:
-        info = json.loads(fetch(NEWS_URL, 1_000_000, 8))
+        info = json.loads(fetch(NEWS_URL, 1_000_000, timeout))
         info["newer"] = number(info["version"]) > number(VERSION["version"])
+        info["skip"] = SKIP.exists() and SKIP.read_text(encoding="utf-8") == info["version"]
         return info
     except (KeyError, TypeError, json.JSONDecodeError):
         raise ValueError("Thông tin phiên bản trên GitHub không đọc được.") from None
 
 
-def install(files):
+def install(files, version):
     """Thay file chương trình. Nếu lỗi giữa chừng thì trả lại bản cũ."""
-    backup = DATA / "ban-truoc"
+    backup = BACKUP
     shutil.rmtree(backup, ignore_errors=True)
     old = {}
     for name in files:
@@ -1170,6 +1199,7 @@ def install(files):
         for name, body in files.items():
             (HERE / name).parent.mkdir(parents=True, exist_ok=True)
             (HERE / name).write_bytes(body)
+        FRESH.write_text(version, encoding="utf-8")
     except OSError:
         for name, body in old.items():
             if body is None:
@@ -1179,8 +1209,26 @@ def install(files):
         raise
 
 
+def update_at_start():
+    """Có bản mới thì cài luôn trước khi mở trang. Không có mạng thì bỏ qua."""
+    if os.environ.get("DVB_UPDATED") or os.environ.get("DVB_PORT"):
+        return
+    try:
+        info = online_version(4)
+        if not info["newer"] or info["skip"]:
+            return
+        info, files = read_update(fetch(ZIP_URL, MAX_ZIP, 60))
+        install(files, info["version"])
+    except (ValueError, OSError) as e:
+        print("Chưa tự cập nhật được:", e, flush=True)
+        return
+    print("Đã tự cập nhật lên", info["version"], flush=True)
+    restart(0)
+
+
 def restart(port):
-    os.environ["DVB_PORT"] = str(port)
+    os.environ["DVB_PORT"] = str(port or "")
+    os.environ["DVB_UPDATED"] = "1"
     if sys.platform == "win32":
         os.startfile(HERE / "CHAY.bat")
         os._exit(0)
@@ -1346,7 +1394,7 @@ class Handler(BaseHTTPRequestHandler):
             if not READER.lock.acquire(blocking=False):
                 raise ValueError("Đang đọc văn bản. Hãy chờ xong hoặc bấm Dừng rồi cập nhật.")
             try:
-                install(files)
+                install(files, info["version"])
             except OSError as e:
                 READER.lock.release()
                 raise ValueError(f"Không ghi được file mới, bản cũ vẫn giữ nguyên. ({e.strerror})") from None
@@ -1459,6 +1507,7 @@ def main():
         if not os.environ.get("DVB_NO_BROWSER"):
             webbrowser.open(running)
         return
+    update_at_start()
     # Vừa cập nhật xong thì chờ lấy lại đúng cổng cũ để trang đang mở tự nối lại.
     for port in [again] * 10 * bool(again) + list(range(PORT, PORT + 20)):
         try:
@@ -1472,6 +1521,7 @@ def main():
     url = f"http://127.0.0.1:{port}"
     print(f"\n  Đọc Văn Bản {VERSION['version']} đang chạy tại {url}\n"
           "  Bấm Thoát trên trang để tắt.\n", flush=True)
+    FRESH.unlink(missing_ok=True)
     threading.Thread(target=quit_when_unused, daemon=True).start()
     if not os.environ.get("DVB_NO_BROWSER") and port != again:
         threading.Timer(0.6, webbrowser.open, [url]).start()

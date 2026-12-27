@@ -40,8 +40,9 @@ MẸO
 - Các nút Cười, Thở dài, Hắng giọng còn thử nghiệm, có lúc không đúng ý.
 
 CẬP NHẬT
-Khi có mạng, chương trình tự xem GitHub có bản mới không.
-Nếu có, góc trên hiện "Có bản mới". Bấm vào đó rồi bấm Cập nhật.
+Khi có mạng, chương trình tự tải và cài bản mới lúc bạn mở nó.
+Nếu đang đọc dở thì không cập nhật, để lần mở sau.
+Bản mới bị lỗi không mở được thì tự trả về bản trước.
 Không có mạng thì chương trình vẫn đọc bình thường.
 Bản cũ được giữ trong %LOCALAPPDATA%\DocVanBan\ban-truoc.
 

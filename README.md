@@ -6,7 +6,7 @@ Chương trình đọc văn bản tiếng Việt bằng AI, chạy ngay trên m�
 - Đọc cả cuốn sách TXT, Word, EPUB, PDF, mỗi chương một file MP3
 - Chỉnh tốc độ, cao độ, xuất MP3 hoặc WAV
 - Dùng được khi không có mạng, sau lần cài đầu tiên
-- Tự báo khi có bản mới
+- Tự cập nhật khi có bản mới
 
 ## Cài đặt
 

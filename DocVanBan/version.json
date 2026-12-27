@@ -1,6 +1,14 @@
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "history": [
+    {
+      "version": "1.9.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Tự cập nhật khi có bản mới, không cần bấm",
+        "Bản mới bị lỗi thì tự trả về bản trước"
+      ]
+    },
     {
       "version": "1.8.0",
       "date": "27/12/2026",
