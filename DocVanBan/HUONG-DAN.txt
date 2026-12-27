@@ -1,0 +1,40 @@
+ĐỌC VĂN BẢN
+
+CÁCH DÙNG
+1. Giải nén file ZIP ra một thư mục.
+2. Bấm đúp CHAY.bat. Lần đầu chương trình tự cài những thứ cần thiết.
+3. Trình duyệt tự mở. Dán văn bản, chọn giọng, bấm "Đọc văn bản".
+   Lượt đọc đầu tiên sẽ tải bộ giọng về máy.
+4. File âm thanh nằm trong thư mục KetQua.
+
+Sau lần đầu, việc đọc chạy ngay trên máy: không cần API, không tốn token,
+văn bản không gửi đi đâu.
+
+GIỮ CỬA SỔ ĐEN MỞ khi đang dùng. Đóng cửa sổ đó để thoát.
+
+PHÍM TẮT
+- Ctrl + Enter: đọc văn bản.
+- Tab: đi qua các mục. Mũi tên lên xuống: đổi giọng.
+- Mũi tên trái phải trên sóng âm: tua.
+
+MẸO
+- Dùng dấu chấm, dấu phẩy và xuống dòng để giọng nghỉ đúng chỗ.
+- Câu ngắn nghe dứt khoát hơn, hợp video TikTok.
+- Mỗi lần đọc lại sẽ hơi khác, nên câu nào chưa ưng cứ bấm đọc lại.
+- Các nút Cười, Thở dài, Hắng giọng còn thử nghiệm, có lúc không đúng ý.
+
+CẬP NHẬT
+Khi có mạng, chương trình tự xem GitHub có bản mới không.
+Nếu có, góc trên hiện "Có bản mới". Bấm vào đó rồi bấm Cập nhật.
+Không có mạng thì chương trình vẫn đọc bình thường.
+Bản cũ được giữ trong %LOCALAPPDATA%\DocVanBan\ban-truoc.
+
+GỠ CÀI ĐẶT
+Xoá thư mục này và thư mục %LOCALAPPDATA%\DocVanBan
+(dán đường dẫn đó vào thanh địa chỉ của File Explorer).
+
+BẢN QUYỀN
+Giọng đọc: VieNeu-TTS v3 Turbo, tác giả Phạm Nguyễn Ngọc Bảo.
+https://github.com/pnnbao97/VieNeu-TTS
+Thư viện và bộ giọng dùng giấy phép Apache 2.0.
+Phông chữ Be Vietnam Pro, giấy phép OFL (xem fonts\LICENSE.txt).

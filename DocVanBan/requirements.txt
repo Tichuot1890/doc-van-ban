@@ -1,0 +1,2 @@
+vieneu==3.9.2
+lameenc==1.9.0

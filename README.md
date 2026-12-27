@@ -1,1 +1,19 @@
-# doc-van-ban
+# Đọc Văn Bản
+
+Chương trình đọc văn bản tiếng Việt bằng AI, chạy ngay trên máy Windows. Không cần API hay token.
+
+- 25 giọng đọc nam và nữ, đủ ba miền
+- Chỉnh tốc độ, xuất MP3 hoặc WAV
+- Dùng được khi không có mạng, sau lần cài đầu tiên
+- Tự báo khi có bản mới
+
+## Cài đặt
+
+1. Bấm **Code**, chọn **Download ZIP** rồi giải nén.
+2. Mở thư mục `DocVanBan` và bấm đúp `CHAY.bat`.
+3. Lần đầu cần có mạng để cài đặt và tải bộ giọng.
+
+## Nguồn
+
+Giọng đọc: [VieNeu-TTS v3 Turbo](https://github.com/pnnbao97/VieNeu-TTS) của Phạm Nguyễn Ngọc Bảo, giấy phép Apache 2.0.
+Phông chữ: Be Vietnam Pro, giấy phép OFL.
