@@ -98,6 +98,15 @@ def change_speed(x, speed, sr):
     return out[: int(len(x) / speed)]
 
 
+def change_voice(x, speed, pitch, sr):
+    """Nâng hoặc hạ giọng theo nửa cung, tốc độ đọc vẫn đúng như đã chọn."""
+    ratio = 2 ** (pitch / 12)
+    if pitch and len(x):
+        import soxr
+        x = soxr.resample(x, sr * ratio, sr).astype(np.float32)
+    return change_speed(x, speed / ratio, sr)
+
+
 def save_audio(x, sr, path):
     peak = float(np.abs(x).max()) if len(x) else 0
     if peak > 0:
@@ -223,7 +232,7 @@ class Reader:
         job["state"] = "saving"
         audio = join_audio_chunks(parts, sr, silence_ps=gaps_to_silence(gaps))
         audio = self.tts._apply_watermark(audio)
-        audio = change_speed(np.asarray(audio, np.float32), job["speed"], sr)
+        audio = change_voice(np.asarray(audio, np.float32), job["speed"], job["pitch"], sr)
         if not len(audio):
             raise ValueError("Không tạo được âm thanh từ văn bản này.")
         seconds = round(len(audio) / sr, 1)
@@ -572,16 +581,17 @@ class Handler(BaseHTTPRequestHandler):
             preview = data.get("preview") is True
             text = SAMPLE if preview else str(data.get("text", "")).strip()
             speed = float(data.get("speed", 1))
+            pitch = float(data.get("pitch", 0))
             if not text:
                 return self.send(400, {"error": "Hãy nhập văn bản trước."})
             if len(text) > MAX_TEXT:
                 return self.send(400, {"error": "Mỗi lượt đọc tối đa 200.000 ký tự. Hãy chia nhỏ văn bản."})
             if (data.get("voice") not in NAMES or data.get("mode") not in MODES
-                    or data.get("format") not in {"mp3", "wav"} or not 0.5 <= speed <= 2):
+                    or data.get("format") not in {"mp3", "wav"} or not 0.5 <= speed <= 2 or not -6 <= pitch <= 6):
                 return self.send(400, {"error": "Lựa chọn không hợp lệ."})
         except (ValueError, TypeError, AttributeError):
             return self.send(400, {"error": "Yêu cầu không hợp lệ."})
-        job = dict(id=uuid.uuid4().hex, text=text, voice=data["voice"], speed=speed, mode=data["mode"],
+        job = dict(id=uuid.uuid4().hex, text=text, voice=data["voice"], speed=speed, pitch=pitch, mode=data["mode"],
                    format=data["format"], state="queued", done=0, total=0, error=None, file=None,
                    seconds=0, cancel=False, started=0,
                    preview=preview, path=None)
@@ -589,7 +599,7 @@ class Handler(BaseHTTPRequestHandler):
         if preview:
             # Mỗi giọng chỉ phải tạo mẫu một lần cho mỗi tốc độ và chất lượng.
             number = sorted(NAMES).index(job["voice"])
-            job["path"] = PREVIEWS / f"{number}-{job['mode']}-{speed:.2f}.mp3"
+            job["path"] = PREVIEWS / f"{number}-{job['mode']}-{speed:.2f}-{pitch:+.1f}.mp3"
             if job["path"].exists():
                 job["state"] = "done"
                 return self.send(200, {"id": job["id"]})

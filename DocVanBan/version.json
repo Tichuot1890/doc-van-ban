@@ -1,6 +1,14 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "history": [
+    {
+      "version": "1.5.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Thêm thanh Cao độ, mỗi giọng nhớ mức riêng",
+        "Giọng Adam miền Nam được nâng cao hơn sẵn"
+      ]
+    },
     {
       "version": "1.4.0",
       "date": "27/12/2026",
