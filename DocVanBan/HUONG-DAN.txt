@@ -10,7 +10,9 @@ CÁCH DÙNG
 Sau lần đầu, việc đọc chạy ngay trên máy: không cần API, không tốn token,
 văn bản không gửi đi đâu.
 
-GIỮ CỬA SỔ ĐEN MỞ khi đang dùng. Đóng cửa sổ đó để thoát.
+Chương trình chạy ngầm. Bấm "Thoát" ở góc trên bên phải để tắt.
+Nếu bạn chỉ đóng trang, chương trình tự tắt sau khoảng 5 phút.
+Khi có lỗi, xem file %LOCALAPPDATA%\DocVanBan\nhat-ky.txt.
 
 PHÍM TẮT
 - Ctrl + Enter: đọc văn bản.

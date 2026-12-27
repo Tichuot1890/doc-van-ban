@@ -23,10 +23,27 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 HERE = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("DVB_DATA") or HERE / "data")
+LOCAL = os.environ.get("LOCALAPPDATA")
+DATA = Path(os.environ.get("DVB_DATA") or (Path(LOCAL) / "DocVanBan" if LOCAL else HERE / "data"))
 OUT = HERE / "KetQua"
 DATA.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)
+
+LOG = DATA / "nhat-ky.txt"
+
+
+def show_crash(kind, error, trace):
+    """Chạy ngầm thì không có cửa sổ, nên lỗi lúc mở phải hiện bằng hộp thoại."""
+    traceback.print_exception(kind, error, trace)
+    if sys.platform == "win32":
+        import ctypes
+        text = f"Chương trình không mở được.\n\n{kind.__name__}: {str(error)[:400]}\n\nChi tiết: {LOG}"
+        ctypes.windll.user32.MessageBoxW(None, text, "Đọc Văn Bản", 0x10)
+
+
+if sys.stdout is None or sys.stderr is None or os.environ.get("DVB_LOG"):
+    sys.stdout = sys.stderr = open(LOG, "w" if LOG.exists() and LOG.stat().st_size > 1_000_000 else "a", encoding="utf-8", errors="replace", buffering=1)
+    sys.excepthook = show_crash
 
 # Phải đặt trước khi nạp thư viện tải mô hình.
 os.environ.setdefault("HF_HOME", str(DATA / "models"))
@@ -152,6 +169,18 @@ def recordings(limit=50):
 
 
 # ---------------------------------------------------------------- bộ đọc
+def models_size():
+    total = 0
+    for folder, _, names in os.walk(os.environ["HF_HOME"]):
+        for name in names:
+            try:
+                path = os.path.join(folder, name)
+                total += 0 if os.path.islink(path) else os.path.getsize(path)
+            except OSError:
+                pass
+    return total
+
+
 class Reader:
     def __init__(self):
         self.lock = threading.Lock()
@@ -171,6 +200,7 @@ class Reader:
         from vieneu_utils.core_utils import gaps_to_silence, join_audio_chunks
         from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps
         first = not (DATA / f"ready-{job['mode']}").exists()
+        job["base"] = models_size() if first else 0
         job["state"] = "download" if first else "loading"
         self.load(job["mode"])
         chunks, gaps = normalize_to_chunks_v3_with_gaps(job["text"], max_chars=256)
@@ -360,6 +390,37 @@ def restart(port):
 
 
 # ---------------------------------------------------------------- máy chủ nội bộ
+PAGES = set()
+
+
+def quit_when_unused():
+    """Không còn trang nào mở trong 5 phút thì tự thoát để trả lại bộ nhớ."""
+    unused = 0
+    while unused < 30:
+        time.sleep(10)
+        unused = 0 if PAGES or READER.lock.locked() else unused + 1
+    os._exit(0)
+
+
+def already_running():
+    """Nếu chương trình đang chạy sẵn thì trả về địa chỉ của nó."""
+    url = f"http://127.0.0.1:{PORT}"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url + "/api/version", timeout=2) as answer:
+            info = json.loads(answer.read(1_000_000))
+        if "history" not in info:
+            return None
+        if info["version"] == VERSION["version"]:
+            return url
+        # Bản cũ còn chạy: tắt nó để dùng bản mới.
+        opener.open(urllib.request.Request(url + "/api/quit", b"{}"), timeout=2).close()
+        time.sleep(1)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -384,6 +445,25 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("Host") in ok and (not origin or urlparse(origin).netloc in ok)
 
+    def stay(self):
+        """Giữ kết nối với trang đang mở, để biết khi nào trang đóng."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        PAGES.add(self)
+        try:
+            while True:
+                self.wfile.write(b":\n\n")
+                self.wfile.flush()
+                time.sleep(5)
+        except OSError:
+            pass
+        finally:
+            PAGES.discard(self)
+
     def do_GET(self):
         if not self.local():
             return self.send(403, {"error": "forbidden"})
@@ -393,6 +473,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if url.path.startswith("/fonts/") and url.path[7:] in FONTS:
             return self.send(200, FONTS[url.path[7:]].read_bytes(), "font/woff2")
+        if url.path == "/api/stay":
+            return self.stay()
         if url.path == "/api/version":
             return self.send(200, VERSION)
         if url.path == "/api/update/online":
@@ -409,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
             if not job:
                 return self.send(404, {"error": "Không tìm thấy lượt đọc này."})
             view = {k: job[k] for k in ("state", "done", "total", "error", "file", "seconds", "voice")}
+            if job["state"] == "download":
+                view["mb"] = max(0, models_size() - job["base"]) // 1_000_000
             if job["state"] == "reading" and job["done"]:
                 each = (time.time() - job["started"]) / job["done"]
                 view["left"] = round(each * (job["total"] - job["done"]))
@@ -475,6 +559,10 @@ class Handler(BaseHTTPRequestHandler):
                 if job:
                     job["cancel"] = True
                 return self.send(200, {})
+            if self.path == "/api/quit":
+                self.send(200, {})
+                threading.Timer(0.3, os._exit, [0]).start()
+                return
             if self.path == "/api/open":
                 if sys.platform == "win32":
                     os.startfile(OUT)
@@ -517,6 +605,11 @@ class Server(ThreadingHTTPServer):
 def main():
     logging.basicConfig(level=logging.WARNING)
     server, again = None, int(os.environ.get("DVB_PORT") or 0)
+    running = None if again else already_running()
+    if running:
+        if not os.environ.get("DVB_NO_BROWSER"):
+            webbrowser.open(running)
+        return
     # Vừa cập nhật xong thì chờ lấy lại đúng cổng cũ để trang đang mở tự nối lại.
     for port in [again] * 10 * bool(again) + list(range(PORT, PORT + 20)):
         try:
@@ -529,7 +622,8 @@ def main():
         sys.exit("Không mở được cổng nội bộ nào.")
     url = f"http://127.0.0.1:{port}"
     print(f"\n  Đọc Văn Bản {VERSION['version']} đang chạy tại {url}\n"
-          "  Giữ cửa sổ này mở khi dùng. Đóng cửa sổ để thoát.\n", flush=True)
+          "  Bấm Thoát trên trang để tắt.\n", flush=True)
+    threading.Thread(target=quit_when_unused, daemon=True).start()
     if not os.environ.get("DVB_NO_BROWSER") and port != again:
         threading.Timer(0.6, webbrowser.open, [url]).start()
     try:
@@ -539,6 +633,6 @@ def main():
 
 
 if __name__ == "__main__":
-    for s in (sys.stdout, sys.stderr):
-        s.reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     main()

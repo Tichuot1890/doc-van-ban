@@ -1,6 +1,15 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "history": [
+    {
+      "version": "1.4.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Chạy ngầm, không còn cửa sổ đen khi dùng",
+        "Thêm nút Thoát, tự tắt khi không còn trang nào mở",
+        "Hiện số MB đã tải khi tải bộ giọng"
+      ]
+    },
     {
       "version": "1.3.0",
       "date": "27/12/2026",

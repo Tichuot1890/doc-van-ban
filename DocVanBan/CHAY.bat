@@ -28,6 +28,7 @@ fc /b "%REQ%" "%APP%\requirements.txt" >nul 2>nul && goto run
 
 echo.
 echo  Dang cai dat thu vien. Can co mang, vui long cho vai phut...
+echo  Cua so nay chi hien khi cai dat va se tu dong dong lai.
 echo.
 if not exist "%APP%" mkdir "%APP%"
 if not exist "%APP%\uv\uv.exe" powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
@@ -39,9 +40,14 @@ copy /y "%REQ%" "%APP%\requirements.txt" >nul
 
 :run
 rem Giu trong mot khoi de file nay duoc thay an toan khi cap nhat
+set "PYW=%APP%\venv\Scripts\pythonw.exe"
 (
-  "%PY%" "%~dp0app.py"
-  if errorlevel 1 pause
+  if exist "%PYW%" (
+    start "" "%PYW%" "%~dp0app.py"
+  ) else (
+    "%PY%" "%~dp0app.py"
+    if errorlevel 1 pause
+  )
   exit /b 0
 )
 
