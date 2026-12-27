@@ -1,6 +1,15 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "history": [
+    {
+      "version": "1.8.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Bố cục mới như phần mềm: thanh điều hướng, vùng làm việc và bảng giọng",
+        "Thẻ giọng đang chọn, danh sách giọng chia theo nhóm",
+        "Trang Bản đã đọc riêng, có sóng âm từng bản"
+      ]
+    },
     {
       "version": "1.7.0",
       "date": "27/12/2026",
