@@ -1,6 +1,15 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "history": [
+    {
+      "version": "1.6.0",
+      "date": "27/12/2026",
+      "changes": [
+        "Thêm 20 giọng phong cách: hoạt hình, phim kiếm hiệp, bình luận bóng đá, kể chuyện ma, loa phường và nhiều giọng khác",
+        "Lọc giọng theo nhóm phong cách",
+        "Mỗi giọng phong cách có câu nghe thử riêng"
+      ]
+    },
     {
       "version": "1.5.0",
       "date": "27/12/2026",

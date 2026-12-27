@@ -111,7 +111,7 @@ legend{padding:0;font-weight:600;margin-bottom:8px}
 .seg input,.voice input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .seg input:checked+span{background:var(--key);box-shadow:var(--keylift);font-weight:600;color:var(--pick)}
 .seg input:focus-visible+span,.voice input:focus-visible~.body{outline:3px solid var(--pick);outline-offset:2px}
-.filters{display:grid;grid-template-columns:1fr auto;gap:10px;margin-bottom:10px}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) 138px;gap:10px;margin-bottom:10px}
 .well{background:var(--well);box-shadow:var(--sink);border-radius:14px;padding:8px;height:max(272px,calc(100dvh - 640px));overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 .voice{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:8px;padding-right:8px;border-radius:10px}
 .voice label{position:relative;display:block}
@@ -121,6 +121,7 @@ legend{padding:0;font-weight:600;margin-bottom:8px}
 .voice input:checked~.body .dot{border:6px solid var(--pick)}
 .voice input:checked~.body b{color:var(--pick)}
 .voice:not(:has(input:checked)):hover{background:color-mix(in srgb,var(--key) 45%,transparent)}
+.filters select{min-width:0;width:100%}
 .voice b{font-weight:600;display:block;line-height:1.35}
 .voice .round{background:transparent;border-color:transparent;color:var(--ink)}
 .voice .round:hover{background:var(--sheet)}
@@ -130,7 +131,7 @@ legend{padding:0;font-weight:600;margin-bottom:8px}
 .ends{display:flex;justify-content:space-between;font-size:.875rem;color:var(--soft)}
 .pair{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
 .pair.two{grid-template-columns:1fr 1fr;gap:24px}
-.pair .seg span{padding:0 6px}
+.pair .seg span,.filters .seg span{padding:0 6px}
 .hint{font-size:.875rem;color:var(--soft);margin-top:-12px}
 
 /* Bàn phát: lớp gần người dùng nhất */
@@ -245,7 +246,7 @@ progress:indeterminate::-moz-progress-bar{background:transparent}
           <label><input type="radio" name="g" value="male"><span>Nam</span></label>
           <label><input type="radio" name="g" value="female"><span>Nữ</span></label>
         </fieldset>
-        <select id="region" aria-label="Lọc theo miền"><option value="">Mọi miền</option><option value="Bắc">Miền Bắc</option><option value="Trung">Miền Trung</option><option value="Nam">Miền Nam</option></select>
+        <select id="region" aria-label="Lọc theo nhóm giọng"><option value="">Mọi nhóm</option><optgroup label="Phong cách"><option>Hoạt hình</option><option>Phim</option><option>Bình luận và MC</option><option>Đời thường</option><option>Giọng gốc</option></optgroup><optgroup label="Vùng miền"><option value="Bắc">Miền Bắc</option><option value="Trung">Miền Trung</option><option value="Nam">Miền Nam</option></optgroup></select>
       </div>
       <div class="well" id="voices" role="radiogroup" aria-labelledby="h-voice"></div>
     </section>
@@ -353,15 +354,14 @@ $('voices').addEventListener('change',showPitch);
 let voices=[];
 function drawVoices(){
   const g=radio('g'),r=$('region').value,box=$('voices');let n=0;
-  for(const row of box.children){const v=row.v,ok=(!g||v.gender===g)&&(!r||v.region===r);row.hidden=!ok;n+=ok}
+  for(const row of box.children){const v=row.v,ok=(!g||v.gender===g)&&(!r||v.region===r||v.group===r);row.hidden=!ok;n+=ok}
   return n}
 for(const f of [$('gender'),$('region')])f.addEventListener('change',()=>say(drawVoices()+' giọng'));
 function addVoice(v){
-  const [,region,...k]=v.about.split(' · ');v.region=region;
   const row=el('div','voice');row.v=v;
   const l=el('label'),i=el('input');i.type='radio';i.name='voice';i.value=v.name;
   const b=el('span','body'),t=el('span');
-  t.append(el('b','',v.name),el('small','',`${v.gender==='male'?'Nam':'Nữ'}, miền ${region}, ${k.join(' ').replace(/^(Phong cách|Giọng đọc) /,'')}`));
+  t.append(el('b','',v.name),el('small','',`${v.gender==='male'?'Nam':'Nữ'}, miền ${v.region}, ${v.about}`));
   b.append(el('span','dot'),t);l.append(i,b);
   const p=iconBtn('play','round');p.setAttribute('aria-label','Nghe thử giọng '+v.name);p.title='Nghe thử';p.onclick=()=>demo(v.name,p);
   row.append(l,p);$('voices').append(row)}

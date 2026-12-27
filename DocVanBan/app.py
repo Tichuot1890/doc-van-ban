@@ -2,6 +2,7 @@
 
 Chạy: python app.py   (trên Windows: bấm đúp CHAY.bat)
 """
+import hashlib
 import io
 import json
 import logging
@@ -107,6 +108,114 @@ def change_voice(x, speed, pitch, sr):
     return change_speed(x, speed / ratio, sr)
 
 
+def voice_height(x, sr):
+    """Độ cao trung bình của giọng (Hz), 0 nếu không đo được."""
+    import soxr
+    y = soxr.resample(x[: sr * 60], sr, 8000)
+    n, low, high = 400, 20, 123  # 400 Hz đến 65 Hz
+    if len(y) < n * 4:
+        return 0.0
+    frames = np.lib.stride_tricks.sliding_window_view(y, n)[::160]
+    frames = frames[np.sqrt((frames ** 2).mean(1)) > 0.25 * np.sqrt((y ** 2).mean())]
+    frames = frames - frames.mean(1, keepdims=True)
+    ac = np.fft.irfft(np.abs(np.fft.rfft(frames, 1024)) ** 2)[:, : high + 2]
+    ac = ac / (ac[:, :1] + 1e-9) / (1 - np.arange(high + 2) / n)
+    found = []
+    for row in ac:
+        top = row[low:high].max()
+        if top < 0.6:
+            continue
+        for k in range(low, high):
+            if row[k] >= 0.88 * top and row[k] >= row[k - 1] and row[k] >= row[k + 1]:
+                found.append(8000 / k)
+                break
+    return float(np.median(found)) if len(found) >= 10 else 0.0
+
+
+def convolve(x, h):
+    """Tích chập theo từng khối, không tốn bộ nhớ với file dài."""
+    size = 1 << max(15, int(len(h) * 2 - 1).bit_length())
+    step = size - len(h) + 1
+    spectrum = np.fft.rfft(h, size)
+    out = np.zeros(len(x) + len(h) - 1, np.float32)
+    for i in range(0, len(x), step):
+        y = np.fft.irfft(np.fft.rfft(x[i: i + step], size) * spectrum, size)
+        end = min(i + size, len(out))
+        out[i:end] += y[: end - i].astype(np.float32)
+    return out
+
+
+def equalize(x, sr, points):
+    """points: các cặp (Hz, dB)."""
+    n = 2048
+    freq = np.fft.rfftfreq(n, 1 / sr)
+    hz, db = zip(*points)
+    gain = 10 ** (np.interp(np.log(freq + 1), np.log(np.array(hz) + 1.0), db) / 20)
+    h = np.roll(np.fft.irfft(gain, n), n // 2) * np.hanning(n)
+    return convolve(x, h)[n // 2: n // 2 + len(x)]
+
+
+def compress(x, sr, amount):
+    """Làm giọng đều và chắc hơn; amount từ 0 đến 1."""
+    hop = sr // 100
+    k = len(x) // hop + 1
+    level = np.sqrt((np.pad(x, (0, k * hop - len(x))).reshape(k, hop) ** 2).mean(1)) + 1e-6
+    level = np.convolve(np.pad(level, 4, "edge"), np.ones(9) / 9, "valid")
+    gate = max(float(np.percentile(level, 95)), 1e-5)
+    gain = (np.maximum(level, gate * 0.12) / gate) ** (-0.6 * amount)
+    curve = np.interp(np.arange(len(x)), np.arange(k) * hop + hop / 2, gain)
+    return (np.tanh(x * curve / gate * 0.32) * 0.8).astype(np.float32)
+
+
+def add_room(x, sr, seconds, wet):
+    n = int(sr * seconds)
+    t = np.arange(n) / sr
+    h = np.random.default_rng(7).standard_normal(n) * np.exp(-6.9 * t / seconds)
+    h[: int(sr * 0.012)] = 0
+    h = np.convolve(h, np.ones(6) / 6, "same")
+    return np.pad(x, (0, n - 1)) + wet * convolve(x, h / np.sqrt((h ** 2).sum()))
+
+
+def add_echo(x, sr, delay, gain):
+    d = int(sr * delay)
+    out = np.pad(x, (0, d * 3))
+    for i in (1, 2, 3):
+        out[d * i: d * i + len(x)] += x * gain ** i
+    return out
+
+
+def robot(x, sr, mix):
+    """Màu kim loại nhẹ: trộn với các bản trễ vài phần nghìn giây."""
+    out = x.copy()
+    for ms, g in ((5.0, 1.0), (10.0, 0.6), (15.0, 0.35)):
+        d = int(sr * ms / 1000)
+        out[d:] += mix * g * x[:-d]
+    return out
+
+
+def tremble(x, sr, depth):
+    """Giọng run nhẹ của người lớn tuổi; depth tính bằng phần nghìn giây."""
+    t = np.arange(len(x), dtype=np.float64)
+    shift = depth / 1000 * sr * (np.sin(2 * np.pi * 5.3 * t / sr) + 0.5 * np.sin(2 * np.pi * 3.1 * t / sr))
+    return np.interp(t + shift, t, x).astype(np.float32)
+
+
+def apply_style(x, sr, fx):
+    if "tremble" in fx:
+        x = tremble(x, sr, fx["tremble"])
+    if "robot" in fx:
+        x = robot(x, sr, fx["robot"])
+    if "eq" in fx:
+        x = equalize(x, sr, fx["eq"])
+    if "compress" in fx:
+        x = compress(x, sr, fx["compress"])
+    if "echo" in fx:
+        x = add_echo(x, sr, *fx["echo"])
+    if "room" in fx:
+        x = add_room(x, sr, *fx["room"])
+    return x.astype(np.float32)
+
+
 def save_audio(x, sr, path):
     peak = float(np.abs(x).max()) if len(x) else 0
     if peak > 0:
@@ -177,6 +286,105 @@ def recordings(limit=50):
             for p in files[:limit]]
 
 
+# ---------------------------------------------------------------- giọng phong cách
+# Mỗi giọng dựa trên một giọng gốc. hz là độ cao cần đạt, speed nhân với tốc độ người dùng chọn.
+BRIGHT = [(60, -8), (180, -2), (1000, 0), (3500, 4), (9000, 3), (20000, 0)]
+WARM = [(50, 0), (130, 4), (400, 1), (2500, -1), (7000, -3), (20000, -8)]
+DEEP = [(40, 0), (100, 5), (300, 1), (1500, 0), (4000, 2), (20000, -4)]
+FILM = [(60, -24), (140, -3), (400, 1), (2200, 3), (5500, -2), (9000, -20), (20000, -40)]
+HORN = [(100, -45), (380, -12), (700, 2), (1800, 6), (3000, 0), (4200, -25), (20000, -60)]
+
+
+def style(name, gender, group, about, base, hz, speed, sample, **fx):
+    return {"name": name, "gender": gender, "group": group, "about": about, "base": base,
+            "hz": hz, "speed": speed, "sample": sample, "fx": fx}
+
+
+STYLES = [
+    style("Robot tinh nghịch", "male", "Hoạt hình", "hoạt hình, cao và vui nhộn", "Trúc Ly", 285, 1.05,
+          "Ha ha, tớ đây! Hôm nay chúng mình cùng đi phiêu lưu nhé, nhanh lên nào!",
+          robot=0.4, eq=BRIGHT, compress=0.5),
+    style("Cậu bé lém lỉnh", "male", "Hoạt hình", "trẻ con, hiếu động", "Ngọc Linh", 265, 1.08,
+          "Mẹ ơi, con làm xong bài tập rồi! Con ra sân đá bóng một tí thôi nhé!", eq=BRIGHT, compress=0.3),
+    style("Cô bé trong trẻo", "female", "Hoạt hình", "trẻ con, trong và cao", "Quỳnh Anh", 305, 1.0,
+          "A, bướm kìa! Bà ơi bà, sao con bướm lại có nhiều màu thế ạ?", eq=BRIGHT),
+    style("Quái vật hang sâu", "male", "Hoạt hình", "phản diện, rất trầm và vang", "Thái Sơn", 72, 0.85,
+          "Kẻ nào dám bước vào hang của ta? Các ngươi sẽ phải hối hận!",
+          robot=0.25, eq=DEEP, compress=0.6, room=(1.6, 0.35)),
+    style("Thuyết minh kiếm hiệp", "male", "Phim", "phim võ hiệp xưa, chậm và rõ", "Thiện Minh", 118, 0.95,
+          "Mười năm trước, trên đỉnh núi tuyết, hai đại cao thủ đã có một trận quyết đấu kinh thiên động địa.",
+          eq=FILM, compress=0.7, room=(0.5, 0.1)),
+    style("Nữ hiệp giang hồ", "female", "Phim", "phim võ hiệp, dứt khoát", "Đoan Trang", 215, 1.0,
+          "Các hạ là ai? Muốn qua cây cầu này, trước hết hãy hỏi thanh kiếm trong tay ta!",
+          eq=FILM, compress=0.6, room=(0.7, 0.15)),
+    style("Đại hiệp trầm hùng", "male", "Phim", "phim võ hiệp, trầm và vang", "Quốc Tuấn", 95, 0.9,
+          "Giang hồ hiểm ác, lòng người khó đoán. Tại hạ xin cáo từ, hẹn ngày tái ngộ!",
+          eq=DEEP, compress=0.5, room=(1.2, 0.25)),
+    style("Trailer phim bom tấn", "male", "Phim", "rất trầm, dồn lực", "Minh Đức", 82, 0.85,
+          "Mùa hè này, một người sẽ thay đổi tất cả. Khi bóng tối trở lại, ai sẽ đứng lên?",
+          eq=DEEP, compress=1.0, room=(1.0, 0.18)),
+    style("Phim tài liệu", "male", "Phim", "điềm đạm, ấm", "Phạm Tuyên", 112, 0.92,
+          "Giữa cánh rừng già, sự sống vẫn lặng lẽ tiếp diễn qua hàng triệu năm.", eq=WARM, compress=0.5),
+    style("Kể chuyện ma", "male", "Phim", "chậm, trầm, rờn rợn", "Thiền Tâm Đức", 90, 0.8,
+          "Đêm hôm đó, trời không trăng. Bỗng nhiên, có tiếng gõ cửa. Nhưng ngoài kia, không có ai cả.",
+          eq=DEEP, compress=0.4, room=(2.0, 0.35)),
+    style("Bình luận bóng đá", "male", "Bình luận và MC", "nhanh, cao trào", "Hải Đăng", 160, 1.2,
+          "Bóng được chuyền sang cánh phải, một pha xử lý tuyệt vời! Cú sút! Và vào! Không thể tin được!",
+          eq=BRIGHT, compress=1.0, room=(0.6, 0.1)),
+    style("Bình luận game", "male", "Bình luận và MC", "rất nhanh, sôi nổi", "Adam bựa", 155, 1.25,
+          "Ối trời ơi, lao vào rồi! Một mạng, hai mạng, quét sạch cả đội luôn anh em ơi!",
+          eq=BRIGHT, compress=0.9),
+    style("MC sân khấu", "male", "Bình luận và MC", "sang sảng, có tiếng vang", "Minh Triết", 135, 1.0,
+          "Kính thưa quý vị, xin một tràng pháo tay thật lớn để chào đón tiết mục tiếp theo!",
+          eq=BRIGHT, compress=0.7, room=(1.3, 0.25)),
+    style("Quảng cáo sôi động", "female", "Bình luận và MC", "tươi, nhanh", "Thục Đoan", 240, 1.15,
+          "Siêu giảm giá cuối tuần! Mua một tặng một, nhanh tay kẻo lỡ cả nhà ơi!", eq=BRIGHT, compress=0.9),
+    style("Loa phường buổi sáng", "female", "Bình luận và MC", "tiếng loa sắt, vọng", "Mai Anh", 215, 0.92,
+          "Đây là đài truyền thanh phường. Mời bà con ra quân tổng vệ sinh vào sáng chủ nhật.",
+          eq=HORN, compress=1.0, echo=(0.24, 0.35)),
+    style("Radio đêm khuya", "female", "Đời thường", "ấm, chậm, thủ thỉ", "Thùy Dung", 185, 0.88,
+          "Nếu đêm nay bạn chưa ngủ được, hãy ngồi lại đây và nghe tôi kể một câu chuyện nhỏ.",
+          eq=WARM, compress=0.6),
+    style("Thiếu nữ đôi mươi", "female", "Đời thường", "trẻ trung, tươi sáng", "Mỹ Duyên", 250, 1.03,
+          "Trời hôm nay đẹp quá! Mình vừa tìm được một quán cà phê siêu xinh luôn nè.", eq=BRIGHT, compress=0.2),
+    style("Chàng trai miền Trung", "male", "Đời thường", "trẻ, gần gũi", "Quang Sơn", 140, 1.05,
+          "Chào cả nhà, hôm nay mình dẫn mọi người đi ăn món ngon quê mình nghe!", eq=BRIGHT, compress=0.3),
+    style("Ông cụ kể chuyện", "male", "Đời thường", "già, chậm, hơi run", "Thanh Bình", 105, 0.8,
+          "Ngày xưa, khi ông còn nhỏ bằng các cháu, làng mình chưa có điện đâu.",
+          tremble=0.45, eq=WARM, compress=0.3),
+    style("Bà kể cổ tích", "female", "Đời thường", "già, hiền, hơi run", "Kim Thanh", 175, 0.82,
+          "Ngày xửa ngày xưa, ở một ngôi làng nọ, có hai chị em rất thương nhau.",
+          tremble=0.35, eq=WARM, compress=0.3),
+]
+STYLE = {v["name"]: v for v in STYLES}
+HEIGHTS = DATA / "do-cao-giong.json"
+
+
+def base_height(base, audio, sr):
+    """Đo giọng gốc một lần rồi nhớ lại, để giọng phong cách luôn giống nhau giữa các lượt."""
+    try:
+        known = json.loads(HEIGHTS.read_text(encoding="utf-8"))
+        if base in known:
+            return float(known[base])
+    except (OSError, ValueError, TypeError):
+        known = {}
+    hz = voice_height(audio, sr)
+    if hz and len(audio) > sr * 3:
+        known[base] = round(hz, 1)
+        HEIGHTS.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+    return hz
+
+
+def shape(audio, job, sr):
+    st = STYLE.get(job["voice"])
+    if not st:
+        return change_voice(audio, job["speed"], job["pitch"], sr)
+    hz = base_height(st["base"], audio, sr)
+    pitch = float(np.clip(12 * np.log2(st["hz"] / hz), -6, 6)) if hz else 0.0
+    audio = change_voice(audio, job["speed"] * st["speed"], pitch + job["pitch"], sr)
+    return apply_style(audio, sr, st["fx"]) if len(audio) > sr // 5 else audio
+
+
 # ---------------------------------------------------------------- bộ đọc
 def models_size():
     total = 0
@@ -216,7 +424,7 @@ class Reader:
         if not chunks:
             raise ValueError("Văn bản không có chữ nào để đọc.")
         job.update(state="reading", total=len(chunks), started=time.time())
-        emb, codes = self.tts._resolve_ref(job["voice"], None, False, True)
+        emb, codes = self.tts._resolve_ref(STYLE.get(job["voice"], {}).get("base", job["voice"]), None, False, True)
         sampling = dict(temperature=0.8, top_k=25, top_p=0.95, max_new_frames=300,
                         repetition_penalty=1.2)
         from vieneu._v3_turbo_engine.rep_history import DEFAULT_REP_WINDOW
@@ -232,7 +440,7 @@ class Reader:
         job["state"] = "saving"
         audio = join_audio_chunks(parts, sr, silence_ps=gaps_to_silence(gaps))
         audio = self.tts._apply_watermark(audio)
-        audio = change_voice(np.asarray(audio, np.float32), job["speed"], job["pitch"], sr)
+        audio = shape(np.asarray(audio, np.float32), job, sr)
         if not len(audio):
             raise ValueError("Không tạo được âm thanh từ văn bản này.")
         seconds = round(len(audio) / sr, 1)
@@ -287,10 +495,20 @@ def voices():
     import importlib.util
     root = Path(importlib.util.find_spec("vieneu").origin).parent
     data = json.loads((root / "assets" / "voices_v3_turbo.json").read_text(encoding="utf-8"))
-    out = [{"name": n, "gender": v.get("gender", ""), "about": v.get("description", "")}
-           for n, v in data["presets"].items()]
+    presets = data["presets"]
+    out = []
+    for st in STYLES:
+        region = presets[st["base"]]["description"].split(" · ")[1]
+        out.append({k: st[k] for k in ("name", "gender", "group", "about")} | {"region": region})
+    basic = []
+    for name, v in presets.items():
+        _, region, *about = v["description"].split(" · ")
+        about = re.sub(r"^(Phong cách|Giọng đọc) ", "", " ".join(about))
+        basic.append({"name": name, "gender": v.get("gender", ""), "group": "Giọng gốc",
+                      "region": region, "about": about})
     top = ["Adam", "Adam bựa"]
-    return sorted(out, key=lambda v: top.index(v["name"]) if v["name"] in top else 9)
+    basic.sort(key=lambda v: top.index(v["name"]) if v["name"] in top else 9)
+    return basic[:2] + out + basic[2:]
 
 
 VOICES = voices()
@@ -579,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/api/speak":
                 return self.send(404, {"error": "not found"})
             preview = data.get("preview") is True
-            text = SAMPLE if preview else str(data.get("text", "")).strip()
+            text = STYLE.get(data.get("voice"), {}).get("sample", SAMPLE) if preview else str(data.get("text", "")).strip()
             speed = float(data.get("speed", 1))
             pitch = float(data.get("pitch", 0))
             if not text:
@@ -598,8 +816,9 @@ class Handler(BaseHTTPRequestHandler):
         JOBS[job["id"]] = job
         if preview:
             # Mỗi giọng chỉ phải tạo mẫu một lần cho mỗi tốc độ và chất lượng.
-            number = sorted(NAMES).index(job["voice"])
-            job["path"] = PREVIEWS / f"{number}-{job['mode']}-{speed:.2f}-{pitch:+.1f}.mp3"
+            key = json.dumps([job["voice"], STYLE.get(job["voice"])], ensure_ascii=False)
+            key = hashlib.sha256(key.encode()).hexdigest()[:12]
+            job["path"] = PREVIEWS / f"{key}-{job['mode']}-{speed:.2f}-{pitch:+.1f}.mp3"
             if job["path"].exists():
                 job["state"] = "done"
                 return self.send(200, {"id": job["id"]})

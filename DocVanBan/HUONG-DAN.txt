@@ -19,6 +19,11 @@ PHÍM TẮT
 - Tab: đi qua các mục. Mũi tên lên xuống: đổi giọng.
 - Mũi tên trái phải trên sóng âm: tua.
 
+GIỌNG PHONG CÁCH
+20 giọng như Robot tinh nghịch, Thuyết minh kiếm hiệp, Bình luận bóng đá
+được tạo từ các giọng gốc bằng cách đổi độ cao, tốc độ và thêm hiệu ứng.
+Chúng không phải giọng của nhân vật hay người thật nào.
+
 MẸO
 - Dùng dấu chấm, dấu phẩy và xuống dòng để giọng nghỉ đúng chỗ.
 - Câu ngắn nghe dứt khoát hơn, hợp video TikTok.

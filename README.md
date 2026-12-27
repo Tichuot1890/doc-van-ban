@@ -2,7 +2,7 @@
 
 Chương trình đọc văn bản tiếng Việt bằng AI, chạy ngay trên máy Windows. Không cần API hay token.
 
-- 25 giọng đọc nam và nữ, đủ ba miền
+- 25 giọng đọc nam và nữ, đủ ba miền, và 20 giọng phong cách (hoạt hình, kiếm hiệp, bình luận bóng đá...)
 - Chỉnh tốc độ, xuất MP3 hoặc WAV
 - Dùng được khi không có mạng, sau lần cài đầu tiên
 - Tự báo khi có bản mới
