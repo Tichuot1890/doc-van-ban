@@ -67,6 +67,11 @@ try:
         audio, seconds, took = speak(voice=name, preview=True, speed=1)
         (out / f"mau-{n:02}.mp3").write_bytes(audio)
         report[f"mau-{n:02}"] = [name, seconds, took]
+    if "goc" in sys.argv:
+        for n, v in enumerate(v for v in api("/api/voices") if v["group"] == "Giọng gốc"):
+            audio, seconds, took = speak(voice=v["name"], speed=1, mode="int8")
+            (out / f"goc-{n:02}.mp3").write_bytes(audio)
+            report[f"goc-{n:02}"] = [v["name"], seconds, v["gender"], v["region"], v["about"]]
     # Sách
     text = "\n".join(f"Chương {c}\n" + "Buổi sáng hôm ấy trời se lạnh, làn sương mỏng còn vương trên mái ngói cũ. " * 6 for c in (1, 2))
     request = urllib.request.Request(URL + "/api/book/import", text.encode(), {"X-Name": "sach.txt"})

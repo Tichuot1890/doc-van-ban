@@ -69,7 +69,10 @@ def main():
 
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = True
-    window = webview.create_window("Đọc Văn Bản", html=LOADING, width=1320, height=840, min_size=(760, 560),
+    screen = webview.screens[0]
+    small = screen.width < 1400 or screen.height < 860
+    window = webview.create_window("Đọc Văn Bản", html=LOADING, width=min(1320, screen.width - 40),
+                                   height=min(840, screen.height - 80), min_size=(760, 560), maximized=small,
                                    background_color="#14203a", text_select=True)
     hidden = threading.Event()
 
