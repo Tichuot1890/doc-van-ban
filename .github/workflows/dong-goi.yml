@@ -60,6 +60,10 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Kết quả thử"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ket-qua-thu
+      - name: Thử tự cập nhật từ nhánh main
+        run: |
+          Remove-NetFirewallRule -DisplayName "chan" -ErrorAction SilentlyContinue
+          python dong-goi/thu_cap_nhat.py
       - name: Phát hành
         if: startsWith(github.ref, 'refs/tags/v')
         env:

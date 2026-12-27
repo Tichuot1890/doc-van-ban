@@ -10,6 +10,10 @@ Chương trình đọc văn bản tiếng Việt bằng AI, chạy ngay trên m�
 
 ## Cài đặt
 
+Tải [DocVanBan-Setup.exe](https://github.com/Tichuot1890/doc-van-ban/releases/latest) rồi bấm đúp. Bộ cài kèm sẵn bộ giọng, chạy được không cần mạng, dùng cho Windows 10 và 11 bản 64-bit.
+
+## Chạy từ mã nguồn
+
 1. Bấm **Code**, chọn **Download ZIP** rồi giải nén.
 2. Mở thư mục `DocVanBan` và bấm đúp `CHAY.bat`.
 3. Lần đầu cần có mạng để cài đặt và tải bộ giọng.

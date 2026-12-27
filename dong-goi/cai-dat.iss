@@ -58,6 +58,7 @@ Type: filesandordirs; Name: "{app}\app"
 [Files]
 Source: "..\dist\DocVanBan\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "..\DocVanBan\*"; DestDir: "{app}\app"; Excludes: "KetQua,__pycache__,data"; Flags: recursesubdirs ignoreversion
+Source: "GIAY-PHEP.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\models\*"; DestDir: "{app}\models"; Flags: recursesubdirs ignoreversion nocompression
 
 [Icons]
