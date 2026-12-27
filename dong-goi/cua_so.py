@@ -9,6 +9,9 @@ from pathlib import Path
 ROOT = Path(sys.executable).resolve().parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "DocVanBan"
 DATA.mkdir(parents=True, exist_ok=True)
+if sys.stdout is None or sys.stderr is None:
+    sys.stdout = sys.stderr = open(DATA / "nhat-ky-cua-so.txt", "w", encoding="utf-8", errors="replace", buffering=1)
+    os.environ["DVB_LOG"] = "1"
 LOADING = """<!DOCTYPE html><html lang="vi"><meta charset="utf-8"><style>
 body{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:22px;background:#14203a;color:#f3f6fb;font:600 20px "Segoe UI",sans-serif}
 svg{width:88px}p{margin:0}i{display:block;width:180px;height:6px;border-radius:3px;background:linear-gradient(90deg,#22335a 30%,#ffb938 50%,#22335a 70%) 0/300% 100%;animation:r 1.6s linear infinite}

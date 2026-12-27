@@ -49,11 +49,15 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\DocVanBan\DocVanBan.exe"
           New-NetFirewallRule -DisplayName "chan" -Direction Outbound -Program $exe -Action Block | Out-Null
           python dong-goi/thu.py
-      - uses: actions/upload-artifact@v4
+      - name: Ghi kết quả thử vào nhánh ket-qua-thu
         if: always()
-        with:
-          name: ket-qua
-          path: ket-qua
+        run: |
+          if (-not (Test-Path ket-qua)) { exit 0 }
+          cd ket-qua
+          git init -q -b ket-qua-thu
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Kết quả thử"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ket-qua-thu
       - uses: actions/upload-artifact@v4
         with:
           name: bo-cai

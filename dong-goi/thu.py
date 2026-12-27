@@ -97,9 +97,9 @@ except Exception as e:
         shot("loi.png")
     except Exception as x:
         report["không chụp được"] = str(x)
-log = Path(os.environ["LOCALAPPDATA"]) / "DocVanBan" / "nhat-ky.txt"
-if log.exists():
-    (out / "nhat-ky.txt").write_bytes(log.read_bytes()[-20000:])
+for log in (Path(os.environ["LOCALAPPDATA"]) / "DocVanBan").glob("nhat-ky*.txt"):
+    (out / log.name).write_bytes(log.read_bytes()[-20000:])
+report["tiến trình"] = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DocVanBan.exe"], capture_output=True, text=True).stdout
 text = json.dumps(report, ensure_ascii=False, indent=1)
 (out / "bao-cao.json").write_text(text, encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")

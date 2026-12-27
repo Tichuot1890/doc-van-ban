@@ -17,6 +17,7 @@ for repo in hub.glob("models--*"):
     shutil.rmtree(repo / "snapshots")
     shutil.rmtree(repo / "blobs", ignore_errors=True)
     plain.rename(repo / "snapshots")
+shutil.rmtree(hub / "blobs", ignore_errors=True)
 for path in target.iterdir():
     if path.name != "hub":
         shutil.rmtree(path) if path.is_dir() else path.unlink()
