@@ -1,6 +1,13 @@
 {
-  "version": "1.11.0",
+  "version": "1.11.1",
   "history": [
+    {
+      "version": "1.11.1",
+      "date": "28/12/2026",
+      "changes": [
+        "Sửa lỗi không cập nhật được từ bản 1.6.0 trở về trước"
+      ]
+    },
     {
       "version": "1.11.0",
       "date": "28/12/2026",
