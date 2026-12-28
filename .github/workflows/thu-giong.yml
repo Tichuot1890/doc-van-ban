@@ -1,0 +1,23 @@
+name: Thử giọng
+on:
+  push:
+    branches: [thu-giong]
+permissions:
+  contents: read
+jobs:
+  do:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        giong: ["Adam", "Adam bựa", "Trúc Ly", "Thiện Minh", "Hải Đăng", "Mỹ Duyên", "Quỳnh Anh", "Đức Trí"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r DocVanBan/requirements.txt faster-whisper librosa soundfile
+      - run: python thu-giong/do1.py "${{ matrix.giong }}"
