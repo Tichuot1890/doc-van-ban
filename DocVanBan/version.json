@@ -1,6 +1,15 @@
 {
-  "version": "1.10.0",
+  "version": "1.11.0",
   "history": [
+    {
+      "version": "1.11.0",
+      "date": "28/12/2026",
+      "changes": [
+        "Mục Cảm xúc: Nhẹ, Vừa, Mạnh. Câu cao trào và câu buồn được đọc khác nhau",
+        "20 giọng phong cách làm lại, tự nhiên và lên xuống giọng nhiều hơn",
+        "Đọc nhanh thì bớt khoảng nghỉ trước, lời nói ít bị ép hơn"
+      ]
+    },
     {
       "version": "1.10.0",
       "date": "27/12/2026",

@@ -2,6 +2,7 @@
 
 Chạy: python app.py   (trên Windows: bấm đúp CHAY.bat)
 """
+import base64
 import hashlib
 import io
 import json
@@ -143,8 +144,36 @@ def change_speed(x, speed, sr):
     return out[: int(len(x) / speed)]
 
 
+def tighten(x, sr, speed):
+    """Đọc nhanh thì bớt khoảng nghỉ trước, giống người thật, nên lời nói ít bị ép hơn.
+    Trả về âm thanh mới và phần tốc độ còn phải ép."""
+    hop = sr // 100
+    k = len(x) // hop
+    if speed <= 1.01 or k < 50:
+        return x, speed
+    level = np.sqrt((x[: k * hop].reshape(k, hop) ** 2).mean(1))
+    quiet = np.pad((level < 0.03 * np.percentile(level, 95)).astype(int), 1)
+    edge = np.diff(quiet)
+    keep, at, fade = [], 0, hop // 2
+    ramp = np.linspace(0, 1, fade, dtype=np.float32)
+    for a, b in zip(np.where(edge == 1)[0], np.where(edge == -1)[0]):
+        drop = int((b - a - 12) * (1 - 1 / speed ** 2.5)) * hop
+        if a == 0 or b == k or drop < 3 * hop:
+            continue
+        cut = (a + b) // 2 * hop - drop // 2
+        head, tail = x[at:cut].copy(), x[cut + drop: cut + drop + fade]
+        head[-fade:] = head[-fade:] * (1 - ramp) + tail * ramp
+        keep.append(head)
+        at = cut + drop + fade
+    if not keep:
+        return x, speed
+    out = np.concatenate(keep + [x[at:]])
+    return out, max(1.0, speed * len(out) / len(x))
+
+
 def change_voice(x, speed, pitch, sr):
     """Nâng hoặc hạ giọng theo nửa cung, tốc độ đọc vẫn đúng như đã chọn."""
+    x, speed = tighten(x, sr, speed)
     ratio = 2 ** (pitch / 12)
     if pitch and len(x):
         import soxr
@@ -332,10 +361,10 @@ def recordings(limit=50):
 
 # ---------------------------------------------------------------- giọng phong cách
 # Mỗi giọng dựa trên một giọng gốc. hz là độ cao cần đạt, speed nhân với tốc độ người dùng chọn.
-BRIGHT = [(60, -8), (180, -2), (1000, 0), (3500, 4), (9000, 3), (20000, 0)]
-WARM = [(50, 0), (130, 4), (400, 1), (2500, -1), (7000, -3), (20000, -8)]
-DEEP = [(40, 0), (100, 5), (300, 1), (1500, 0), (4000, 2), (20000, -4)]
-FILM = [(60, -24), (140, -3), (400, 1), (2200, 3), (5500, -2), (9000, -20), (20000, -40)]
+BRIGHT = [(60, -6), (180, -1), (1000, 0), (3500, 2), (9000, 1.5), (20000, 0)]
+WARM = [(50, 0), (130, 2.5), (400, 1), (2500, 0), (7000, -1.5), (20000, -4)]
+DEEP = [(40, 0), (100, 3), (300, 1), (1500, 0), (4000, 1), (20000, -2)]
+FILM = [(60, -10), (130, 0), (400, 1), (2200, 2), (6500, 0), (11000, -10), (20000, -24)]
 HORN = [(100, -45), (380, -12), (700, 2), (1800, 6), (3000, 0), (4200, -25), (20000, -60)]
 
 
@@ -347,60 +376,62 @@ def style(name, gender, group, about, base, hz, speed, sample, **fx):
 STYLES = [
     style("Robot tinh nghịch", "male", "Hoạt hình", "hoạt hình, cao và vui nhộn", "Trúc Ly", 285, 1.05,
           "Ha ha, tớ đây! Hôm nay chúng mình cùng đi phiêu lưu nhé, nhanh lên nào!",
-          robot=0.4, eq=BRIGHT, compress=0.5),
+          robot=0.22, eq=BRIGHT, compress=0.25),
     style("Cậu bé lém lỉnh", "male", "Hoạt hình", "trẻ con, hiếu động", "Ngọc Linh", 265, 1.08,
-          "Mẹ ơi, con làm xong bài tập rồi! Con ra sân đá bóng một tí thôi nhé!", eq=BRIGHT, compress=0.3),
+          "Mẹ ơi, con làm xong bài tập rồi! Con ra sân đá bóng một tí thôi nhé!", eq=BRIGHT, compress=0.15),
     style("Cô bé trong trẻo", "female", "Hoạt hình", "trẻ con, trong và cao", "Quỳnh Anh", 305, 1.0,
           "A, bướm kìa! Bà ơi bà, sao con bướm lại có nhiều màu thế ạ?", eq=BRIGHT),
     style("Quái vật hang sâu", "male", "Hoạt hình", "phản diện, rất trầm và vang", "Adam", 72, 0.85,
           "Kẻ nào dám bước vào hang của ta? Các ngươi sẽ phải hối hận!",
-          robot=0.25, eq=DEEP, compress=0.6, room=(1.6, 0.35)),
+          robot=0.12, eq=DEEP, compress=0.3, room=(1.28, 0.21)),
     style("Thuyết minh kiếm hiệp", "male", "Phim", "phim võ hiệp xưa, chậm và rõ", "Thiện Minh", 118, 0.95,
           "Mười năm trước, trên đỉnh núi tuyết, hai đại cao thủ đã có một trận quyết đấu kinh thiên động địa.",
-          eq=FILM, compress=0.7, room=(0.5, 0.1)),
+          eq=FILM, compress=0.35, room=(0.4, 0.06)),
     style("Nữ hiệp giang hồ", "female", "Phim", "phim võ hiệp, dứt khoát", "Đoan Trang", 215, 1.0,
           "Các hạ là ai? Muốn qua cây cầu này, trước hết hãy hỏi thanh kiếm trong tay ta!",
-          eq=FILM, compress=0.6, room=(0.7, 0.15)),
+          eq=FILM, compress=0.3, room=(0.56, 0.09)),
     style("Đại hiệp trầm hùng", "male", "Phim", "phim võ hiệp, trầm và vang", "Xuân Vĩnh", 95, 0.9,
           "Giang hồ hiểm ác, lòng người khó đoán. Tại hạ xin cáo từ, hẹn ngày tái ngộ!",
-          eq=DEEP, compress=0.5, room=(1.2, 0.25)),
+          eq=DEEP, compress=0.25, room=(0.96, 0.15)),
     style("Trailer phim bom tấn", "male", "Phim", "rất trầm, dồn lực", "Đức Trí", 82, 0.85,
           "Mùa hè này, một người sẽ thay đổi tất cả. Khi bóng tối trở lại, ai sẽ đứng lên?",
-          eq=DEEP, compress=1.0, room=(1.0, 0.18)),
+          eq=DEEP, compress=0.5, room=(0.8, 0.11)),
     style("Phim tài liệu", "male", "Phim", "điềm đạm, ấm", "Phạm Tuyên", 112, 0.92,
-          "Giữa cánh rừng già, sự sống vẫn lặng lẽ tiếp diễn qua hàng triệu năm.", eq=WARM, compress=0.5),
+          "Giữa cánh rừng già, sự sống vẫn lặng lẽ tiếp diễn qua hàng triệu năm.", eq=WARM, compress=0.25),
     style("Kể chuyện ma", "male", "Phim", "chậm, trầm, rờn rợn", "Thiền Tâm Đức", 90, 0.8,
           "Đêm hôm đó, trời không trăng. Bỗng nhiên, có tiếng gõ cửa. Nhưng ngoài kia, không có ai cả.",
-          eq=DEEP, compress=0.4, room=(2.0, 0.35)),
+          eq=DEEP, compress=0.2, room=(1.6, 0.21)),
     style("Bình luận bóng đá", "male", "Bình luận và MC", "nhanh, cao trào", "Hải Đăng", 160, 1.2,
           "Bóng được chuyền sang cánh phải, một pha xử lý tuyệt vời! Cú sút! Và vào! Không thể tin được!",
-          eq=BRIGHT, compress=1.0, room=(0.6, 0.1)),
+          eq=BRIGHT, compress=0.5, room=(0.48, 0.06)),
     style("Bình luận game", "male", "Bình luận và MC", "rất nhanh, sôi nổi", "Adam bựa", 170, 1.25,
           "Ối trời ơi, lao vào rồi! Một mạng, hai mạng, quét sạch cả đội luôn anh em ơi!",
-          eq=BRIGHT, compress=0.9),
+          eq=BRIGHT, compress=0.45),
     style("MC sân khấu", "male", "Bình luận và MC", "sang sảng, có tiếng vang", "Minh Triết", 135, 1.0,
           "Kính thưa quý vị, xin một tràng pháo tay thật lớn để chào đón tiết mục tiếp theo!",
-          eq=BRIGHT, compress=0.7, room=(1.3, 0.25)),
+          eq=BRIGHT, compress=0.35, room=(1.04, 0.15)),
     style("Quảng cáo sôi động", "female", "Bình luận và MC", "tươi, nhanh", "Thục Đoan", 240, 1.15,
-          "Siêu giảm giá cuối tuần! Mua một tặng một, nhanh tay kẻo lỡ cả nhà ơi!", eq=BRIGHT, compress=0.9),
+          "Siêu giảm giá cuối tuần! Mua một tặng một, nhanh tay kẻo lỡ cả nhà ơi!", eq=BRIGHT, compress=0.45),
     style("Loa phường buổi sáng", "female", "Bình luận và MC", "tiếng loa sắt, vọng", "Mai Anh", 215, 0.92,
           "Đây là đài truyền thanh phường. Mời bà con ra quân tổng vệ sinh vào sáng chủ nhật.",
-          eq=HORN, compress=1.0, echo=(0.24, 0.35)),
+          eq=HORN, compress=0.5, echo=(0.24, 0.35)),
     style("Radio đêm khuya", "female", "Đời thường", "ấm, chậm, thủ thỉ", "Thùy Dung", 185, 0.88,
           "Nếu đêm nay bạn chưa ngủ được, hãy ngồi lại đây và nghe tôi kể một câu chuyện nhỏ.",
-          eq=WARM, compress=0.6),
+          eq=WARM, compress=0.3),
     style("Thiếu nữ đôi mươi", "female", "Đời thường", "trẻ trung, tươi sáng", "Mỹ Duyên", 250, 1.03,
-          "Trời hôm nay đẹp quá! Mình vừa tìm được một quán cà phê siêu xinh luôn nè.", eq=BRIGHT, compress=0.2),
+          "Trời hôm nay đẹp quá! Mình vừa tìm được một quán cà phê siêu xinh luôn nè.", eq=BRIGHT, compress=0.1),
     style("Chàng trai miền Trung", "male", "Đời thường", "trẻ, gần gũi", "Quang Sơn", 140, 1.05,
-          "Chào cả nhà, hôm nay mình dẫn mọi người đi ăn món ngon quê mình nghe!", eq=BRIGHT, compress=0.3),
+          "Chào cả nhà, hôm nay mình dẫn mọi người đi ăn món ngon quê mình nghe!", eq=BRIGHT, compress=0.15),
     style("Ông cụ kể chuyện", "male", "Đời thường", "già, chậm, hơi run", "Thái Sơn", 105, 0.8,
           "Ngày xưa, khi ông còn nhỏ bằng các cháu, làng mình chưa có điện đâu.",
-          tremble=0.45, eq=WARM, compress=0.3),
+          tremble=0.25, eq=WARM, compress=0.15),
     style("Bà kể cổ tích", "female", "Đời thường", "già, hiền, hơi run", "Ngọc Huyền", 175, 0.82,
           "Ngày xửa ngày xưa, ở một ngôi làng nọ, có hai chị em rất thương nhau.",
-          tremble=0.35, eq=WARM, compress=0.3),
+          tremble=0.2, eq=WARM, compress=0.15),
 ]
 STYLE = {v["name"]: v for v in STYLES}
+
+
 HEIGHTS = DATA / "do-cao-giong.json"
 
 
@@ -423,10 +454,107 @@ def shape(audio, job, sr):
     st = STYLE.get(job["voice"])
     if not st:
         return change_voice(audio, job["speed"], job["pitch"], sr)
-    hz = base_height(st["base"], audio, sr)
-    pitch = float(np.clip(12 * np.log2(st["hz"] / hz), -6, 6)) if hz else 0.0
+    pitch = 0.0
+    if not learned(job["voice"]):
+        # Giọng chưa có dấu vân riêng thì đưa giọng gốc về độ cao cần đạt.
+        hz = base_height(st["base"], audio, sr)
+        pitch = float(np.clip(12 * np.log2(st["hz"] / hz), -6, 6)) if hz else 0.0
     audio = change_voice(audio, job["speed"] * st["speed"], pitch + job["pitch"], sr)
     return apply_style(audio, sr, st["fx"]) if len(audio) > sr // 5 else audio
+
+
+# ---------------------------------------------------------------- cảm xúc
+# Mỗi giọng có ba sắc thái: thường, cao trào, trầm buồn. Xem giong.py.
+FEEL = {"nhe": 0.0, "vua": 0.35, "manh": 0.6}
+TAKES = {"nhe": 1, "vua": 2, "manh": 3}  # Đọc mấy lượt rồi giữ lượt truyền cảm nhất.
+SENTENCE = re.compile(r"[^.!?…\n]*(?:[.!?…]+[\"”’')\]]*(?=\s|$)|\n|$|[.!?…])")
+SAD = re.compile(r"\b(buồn|khóc|nước mắt|cô đơn|cô độc|lẻ loi|lạnh lẽo|trống vắng|vĩnh biệt|qua đời|mãi mãi không|chia tay"
+                 r"|thở dài|đau (đớn|lòng|khổ)|xót xa|nghẹn ngào|tiếc nuối|nhớ nhung|tuyệt vọng|ly biệt|hy sinh|tang|mồ côi"
+                 r"|lặng (lẽ|im|người)|u ám|hiu quạnh|bơ vơ|tủi thân|héo hon)\b", re.I)
+# Giọng vốn sôi nổi hoặc trầm lắng thì câu thường cũng nghiêng về phía đó.
+LEAN = {"Bình luận bóng đá": 1, "Bình luận game": 1, "Quảng cáo sôi động": 1, "MC sân khấu": 1, "Robot tinh nghịch": 1,
+        "Cậu bé lém lỉnh": 1, "Kể chuyện ma": 2, "Radio đêm khuya": 2}
+
+
+def mood_of(sentence):
+    end = re.sub(r"[\"”’')\]\s]+$", "", sentence)
+    if end.endswith("!"):
+        return 1
+    if SAD.search(end) or end.endswith(("...", "…")):
+        return 2
+    return 0
+
+
+def by_mood(text):
+    """Chia văn bản thành các đoạn liền nhau cùng sắc thái: (sắc thái, đoạn, có xuống dòng trước đó)."""
+    runs, para = [], False
+    for m in SENTENCE.finditer(text):
+        part = m.group(0)
+        if not part.strip():
+            para = para or "\n" in part
+            continue
+        mood = mood_of(part)
+        # Câu quá ngắn thì theo câu trước để giọng không đổi liên tục.
+        if runs and not para and (runs[-1][0] == mood or len(part.strip()) < 10):
+            runs[-1][1] += part
+        elif runs and para and runs[-1][0] == mood:
+            runs[-1][1] += "\n" + part
+        else:
+            runs.append([mood, part, para])
+        para = part.endswith("\n")
+    return runs
+
+
+def learned(name):
+    from giong import GIONG
+    return bool(GIONG.get(name, [""])[0])
+
+
+def voice_prints(name, base):
+    """Ba dấu vân giọng [thường, cao trào, trầm buồn]; thiếu cái nào thì dùng giọng gốc."""
+    from giong import GIONG
+    base = np.ravel(base).astype(np.float32)
+    read = [np.frombuffer(base64.b64decode(x), "<f2").astype(np.float32) if x else None
+            for x in GIONG.get(name, ["", "", ""])]
+    main = base if read[0] is None else read[0]
+    return [main] + [main if x is None else x for x in read[1:]]
+
+
+def pitch_track(x, sr):
+    """Độ cao theo từng 20 ms, 0 là chỗ không có thanh."""
+    import soxr
+    y = soxr.resample(x, sr, 8000)
+    n, low, high = 400, 16, 133
+    if len(y) < n * 2:
+        return np.zeros(1)
+    fr = np.lib.stride_tricks.sliding_window_view(y, n)[::160]
+    loud = np.sqrt((fr ** 2).mean(1))
+    fr = fr - fr.mean(1, keepdims=True)
+    ac = np.fft.irfft(np.abs(np.fft.rfft(fr, 1024)) ** 2)[:, : high + 2]
+    ac = ac / (ac[:, :1] + 1e-9) / (1 - np.arange(high + 2) / n)
+    mid = np.where((ac[:, 1:-1] >= ac[:, :-2]) & (ac[:, 1:-1] >= ac[:, 2:]), ac[:, 1:-1], 0)[:, low - 1:]
+    top = mid.max(1)
+    lag = np.argmax(mid >= 0.88 * top[:, None], 1) + low
+    return np.where((loud > 0.12 * np.percentile(loud, 90)) & (top > 0.6), 8000 / lag, 0)
+
+
+def liveliness(x, sr):
+    """Giọng lên xuống nhiều hay ít, tính bằng nửa cung."""
+    hz = pitch_track(x, sr)
+    hz = hz[hz > 0]
+    if len(hz) < 8:
+        return 0.0
+    st = 12 * np.log2(hz / np.median(hz))
+    return float(np.std(st[np.abs(st) < 10]))
+
+
+def best_take(takes, sr):
+    """Bỏ lượt dài ngắn bất thường (đọc thừa, thiếu chữ), rồi lấy lượt truyền cảm nhất."""
+    if len(takes) == 1:
+        return takes[0]
+    usual = np.median([len(x) for x in takes]) if len(takes) > 2 else min(len(x) for x in takes)
+    fine = [x for x in takes if abs(len(x) / usual - 1) < 0.18] or takes
+    return max(fine, key=lambda x: liveliness(x, sr))
 
 
 # ---------------------------------------------------------------- bộ đọc
@@ -468,19 +596,44 @@ class Reader:
         from vieneu._v3_turbo_engine.rep_history import DEFAULT_REP_WINDOW
         from vieneu_utils.core_utils import gaps_to_silence, join_audio_chunks
         from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps
-        chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=256)
+        chunks, gaps, moods = [], [], []
+        for mood, part, para in by_mood(text):
+            c, g = normalize_to_chunks_v3_with_gaps(part, max_chars=256)
+            if c:
+                gaps += (["para" if para else "sentence"] if chunks else []) + list(g)
+                chunks += c
+                moods += [mood] * len(c)
         job.update(state="reading", done=0, total=len(chunks), started=time.time())
         if not chunks:
             return np.zeros(0, np.float32)
         base = STYLE.get(job["voice"], {}).get("base", job["voice"])
-        emb, codes = self.tts._resolve_ref(base, None, False, True)
+        original, codes = self.tts._resolve_ref(base, None, False, True)
+        base = np.ravel(original)
+        prints, count = voice_prints(job["voice"], base), TAKES[job["feel"]]
+        if job["mode"] == "int8" or len(text) > 2000:
+            count = 1
+        elif "part" in job:  # Đọc sách
+            count = max(1, count - 1)
+        amount, lean = FEEL[job["feel"]], LEAN.get(job["voice"], 0)
         sampling = dict(temperature=0.8, top_k=25, top_p=0.95, max_new_frames=300,
                         repetition_penalty=1.2, repetition_window=DEFAULT_REP_WINDOW)
-        parts = []
-        for c in chunks:
+        size, parts, sr = np.linalg.norm(base), [], self.tts.sample_rate
+        for c, mood in zip(chunks, moods):
             if job["cancel"]:
                 return None
-            parts += self.tts._infer_chunks([c], emb, codes, True, 1, sampling)
+            part = amount * (1 if mood else 0.6) * (1 if job["voice"] in STYLE else 0.6)
+            emb = prints[0] + part * (prints[mood or lean] - prints[0])
+            emb = (emb / np.linalg.norm(emb) * size).astype(np.float32)
+            # Câu thường của giọng gốc thì giữ đúng nguyên bản.
+            plain = not mood and not lean and not learned(job["voice"])
+            how = (original, codes, codes is not None) if plain else (emb, None, False)
+            takes = []
+            for _ in range(count):
+                if job["cancel"]:
+                    return None
+                takes += self.tts._infer_chunks([c], *how, 1, sampling)
+            wave = best_take(takes, sr)
+            parts.append(wave * 10 ** ((0, 1.5, -1.5)[mood] * amount / 20))
             job["done"] += 1
         audio = join_audio_chunks(parts, self.tts.sample_rate, silence_ps=gaps_to_silence(gaps))
         return np.asarray(self.tts._apply_watermark(audio), np.float32)
@@ -940,10 +1093,10 @@ def safe_name(text, limit):
 
 def start_book(book, data):
     picks = data.get("parts")
-    settings = {k: data.get(k) for k in ("voice", "mode")}
+    settings = {k: data.get(k) for k in ("voice", "mode")} | {"feel": data.get("feel", "vua")}
     settings |= {"speed": float(data.get("speed", 1)), "pitch": float(data.get("pitch", 0))}
     if (not isinstance(picks, list) or settings["voice"] not in NAMES or settings["mode"] not in MODES
-            or not 0.5 <= settings["speed"] <= 2 or not -6 <= settings["pitch"] <= 6):
+            or settings["feel"] not in FEEL            or not 0.5 <= settings["speed"] <= 2 or not -6 <= settings["pitch"] <= 6):
         raise ValueError("Lựa chọn không hợp lệ.")
     with BOOKS_LOCK:
         other = running_book()
@@ -1498,23 +1651,25 @@ class Handler(BaseHTTPRequestHandler):
             text = STYLE.get(data.get("voice"), {}).get("sample", SAMPLE) if preview else str(data.get("text", "")).strip()
             speed = float(data.get("speed", 1))
             pitch = float(data.get("pitch", 0))
+            feel = data.get("feel", "vua")
             if not text:
                 return self.send(400, {"error": "Hãy nhập văn bản trước."})
             if len(text) > MAX_TEXT:
                 return self.send(400, {"error": "Mỗi lượt đọc tối đa 200.000 ký tự. Hãy chia nhỏ văn bản."})
-            if (data.get("voice") not in NAMES or data.get("mode") not in MODES
+            if (data.get("voice") not in NAMES or data.get("mode") not in MODES or feel not in FEEL
                     or data.get("format") not in {"mp3", "wav"} or not 0.5 <= speed <= 2 or not -6 <= pitch <= 6):
                 return self.send(400, {"error": "Lựa chọn không hợp lệ."})
         except (ValueError, TypeError, AttributeError):
             return self.send(400, {"error": "Yêu cầu không hợp lệ."})
-        job = dict(id=uuid.uuid4().hex, text=text, voice=data["voice"], speed=speed, pitch=pitch, mode=data["mode"],
+        job = dict(id=uuid.uuid4().hex, text=text, voice=data["voice"], speed=speed, pitch=pitch, feel=feel, mode=data["mode"],
                    format=data["format"], state="queued", done=0, total=0, error=None, file=None,
                    seconds=0, cancel=False, started=0,
                    preview=preview, path=None)
         JOBS[job["id"]] = job
         if preview:
             # Mỗi giọng chỉ phải tạo mẫu một lần cho mỗi tốc độ và chất lượng.
-            key = json.dumps([job["voice"], STYLE.get(job["voice"])], ensure_ascii=False)
+            from giong import GIONG
+            key = json.dumps([job["voice"], feel, STYLE.get(job["voice"]), GIONG.get(job["voice"])], ensure_ascii=False)
             key = hashlib.sha256(key.encode()).hexdigest()[:12]
             job["path"] = PREVIEWS / f"{key}-{job['mode']}-{speed:.2f}-{pitch:+.1f}.mp3"
             if job["path"].exists():

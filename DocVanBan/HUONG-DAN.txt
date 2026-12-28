@@ -28,6 +28,11 @@ Có thể đóng trang, tạm dừng hoặc tắt máy. Lần sau mở lại b�
 Máy tự không ngủ khi đang đọc sách, nhưng gập máy tính xách tay thì vẫn có thể ngủ.
 PDF quét từ sách giấy không có chữ nên không đọc được.
 
+CẢM XÚC
+Chương trình tự nhận ra câu cao trào (dấu !) và câu buồn (dấu ... hoặc từ ngữ buồn)
+để đổi sắc thái. Chỉnh Nhẹ, Vừa, Mạnh ở mục Cảm xúc. Vừa và Mạnh đọc mỗi câu vài lượt
+rồi giữ lượt truyền cảm nhất nên lâu hơn. Muốn nhanh thì chọn Nhẹ hoặc chất lượng Nhanh.
+
 GIỌNG PHONG CÁCH
 20 giọng như Robot tinh nghịch, Thuyết minh kiếm hiệp, Bình luận bóng đá
 được tạo từ các giọng gốc bằng cách đổi độ cao, tốc độ và thêm hiệu ứng.

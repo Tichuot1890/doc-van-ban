@@ -198,6 +198,8 @@ aside{display:flex;flex-direction:column;gap:16px;min-width:0;background:var(--p
 
 .pair{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
 .pair.two{grid-template-columns:1fr 1fr;gap:22px}
+.feel{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:16px}
+.feel legend{float:left;margin:0}
 #pair2:has(#kind[hidden]){grid-template-columns:1fr}
 .speed label{font-weight:600;font-size:.9375rem}
 .speed output{font-weight:600;font-size:.9375rem;color:var(--pick);font-variant-numeric:tabular-nums}
@@ -424,6 +426,10 @@ progress:indeterminate::-moz-progress-bar{background:transparent}
       <div class="ends" aria-hidden="true"><span>Trầm</span><span>Cao</span></div>
     </div>
     </div>
+    <fieldset class="feel"><legend>Cảm xúc</legend><div class="seg">
+      <label><input type="radio" name="feel" value="nhe"><span>Nhẹ</span></label>
+      <label><input type="radio" name="feel" value="vua" checked><span>Vừa</span></label>
+      <label><input type="radio" name="feel" value="manh"><span>Mạnh</span></label></div></fieldset>
     <div class="pair" id="pair2">
       <fieldset><legend>Chất lượng</legend><div class="seg">
         <label><input type="radio" name="mode" value="fp32" checked><span>Hay nhất</span></label>
@@ -505,7 +511,7 @@ function refresh(){
   if(radio('voice'))chosen();
   if(radio('voice'))$('idlesub').textContent=`Giọng ${radio('voice')}, tốc độ ${s}, cao độ ${pl.toLowerCase()}, file ${radio('tab')==='book'?'MP3':radio('format').toUpperCase()}`;
   store.set('text',T.value);store.set('speed',$('speed').value);
-  for(const n of ['voice','mode','format'])if(radio(n))store.set(n,radio(n));
+  for(const n of ['voice','mode','format','feel'])if(radio(n))store.set(n,radio(n));
 }
 document.addEventListener('input',refresh);
 /* Mỗi giọng nhớ cao độ riêng. */
@@ -556,7 +562,7 @@ async function make(body){
   $('msg').textContent='Đang chuẩn bị';$('bar').removeAttribute('value');mode('work');
   let last='';
   try{
-    const {id}=await api('/api/speak',{speed:+$('speed').value,pitch:pitchOf(body.voice),mode:radio('mode'),format:radio('format'),...body});
+    const {id}=await api('/api/speak',{speed:+$('speed').value,pitch:pitchOf(body.voice),feel:radio('feel'),mode:radio('mode'),format:radio('format'),...body});
     job={id};
     for(;;){
       const j=await api('/api/job?id='+id);
@@ -753,7 +759,7 @@ async function bookGo(){
   if(!cur){$('pickbook').click();return}
   if(cur.state==='running'){pausing=true;goLabel();progressOf(cur);api('/api/book/pause',{id:cur.id}).catch(e=>fail(e.message));return}
   const parts=picked();if(!parts.length)return $('back').click();
-  let set={voice:radio('voice'),mode:radio('mode'),speed:+$('speed').value,pitch:pitchOf(radio('voice'))};
+  let set={voice:radio('voice'),mode:radio('mode'),speed:+$('speed').value,pitch:pitchOf(radio('voice')),feel:radio('feel')};
   const old=cur.settings;
   if(old&&Object.keys(set).some(k=>set[k]!==old[k])&&!confirm(`Cuốn này đang đọc bằng giọng ${old.voice}, tốc độ ${num(old.speed)}x. Bấm OK để đổi sang giọng ${set.voice}, tốc độ ${num(set.speed)}x cho các chương chưa xong. Bấm Huỷ để giữ như cũ.`))set=old;
   try{showBook(await api('/api/book/start',{id:cur.id,parts,title:$('bookname').value,...set}),true);say('Bắt đầu đọc sách')}catch(e){fail(e.message)}}
@@ -830,7 +836,7 @@ $('apply').onclick=async()=>{
   $('theme').value=store.get('theme')||'auto';theme();setSize(size);
   await loadVersion().catch(()=>{});
   T.value=store.get('text')||'';$('speed').value=store.get('speed')||1.15;
-  setRadio('mode',store.get('mode'));setRadio('format',store.get('format'));
+  setRadio('mode',store.get('mode'));setRadio('feel',store.get('feel'));setRadio('format',store.get('format'));
   try{
     voices=await api('/api/voices');voices.forEach(addVoice);
     setRadio('voice','Adam');setRadio('voice',store.get('voice'));showPitch();
