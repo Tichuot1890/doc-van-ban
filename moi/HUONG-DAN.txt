@@ -1,0 +1,57 @@
+ĐỌC VĂN BẢN
+
+CÁCH DÙNG
+1. Giải nén file ZIP ra một thư mục.
+2. Bấm đúp CHAY.bat. Lần đầu chương trình tự cài những thứ cần thiết.
+3. Trình duyệt tự mở. Dán văn bản, chọn giọng, bấm "Đọc văn bản".
+   Lượt đọc đầu tiên sẽ tải bộ giọng về máy.
+4. File âm thanh nằm trong thư mục KetQua.
+
+Sau lần đầu, việc đọc chạy ngay trên máy: không cần API, không tốn token,
+văn bản không gửi đi đâu.
+
+Chương trình chạy ngầm. Bấm "Thoát" ở góc trên bên phải để tắt.
+Nếu bạn chỉ đóng trang, chương trình tự tắt sau khoảng 5 phút.
+Khi có lỗi, xem file %LOCALAPPDATA%\DocVanBan\nhat-ky.txt.
+
+PHÍM TẮT
+- Ctrl + Enter: đọc văn bản.
+- Tab: đi qua các mục. Mũi tên lên xuống: đổi giọng.
+- Mũi tên trái phải trên sóng âm: tua.
+
+ĐỌC CẢ CUỐN SÁCH
+1. Bấm "Cả cuốn sách", chọn file TXT, Word (.docx), EPUB hoặc PDF có chữ.
+2. Xem lại danh sách chương, bỏ chọn phần không muốn đọc.
+3. Chọn giọng rồi bấm "Đọc cuốn sách".
+Mỗi chương là một file MP3 trong KetQua, thư mục mang tên sách.
+Có thể đóng trang, tạm dừng hoặc tắt máy. Lần sau mở lại bấm "Đọc tiếp".
+Máy tự không ngủ khi đang đọc sách, nhưng gập máy tính xách tay thì vẫn có thể ngủ.
+PDF quét từ sách giấy không có chữ nên không đọc được.
+
+GIỌNG PHONG CÁCH
+20 giọng như Robot tinh nghịch, Thuyết minh kiếm hiệp, Bình luận bóng đá
+được tạo từ các giọng gốc bằng cách đổi độ cao, tốc độ và thêm hiệu ứng.
+Chúng không phải giọng của nhân vật hay người thật nào.
+
+MẸO
+- Dùng dấu chấm, dấu phẩy và xuống dòng để giọng nghỉ đúng chỗ.
+- Câu ngắn nghe dứt khoát hơn, hợp video TikTok.
+- Mỗi lần đọc lại sẽ hơi khác, nên câu nào chưa ưng cứ bấm đọc lại.
+- Các nút Cười, Thở dài, Hắng giọng còn thử nghiệm, có lúc không đúng ý.
+
+CẬP NHẬT
+Khi có mạng, chương trình tự tải và cài bản mới lúc bạn mở nó.
+Nếu đang đọc dở thì không cập nhật, để lần mở sau.
+Bản mới bị lỗi không mở được thì tự trả về bản trước.
+Không có mạng thì chương trình vẫn đọc bình thường.
+Bản cũ được giữ trong %LOCALAPPDATA%\DocVanBan\ban-truoc.
+
+GỠ CÀI ĐẶT
+Xoá thư mục này và thư mục %LOCALAPPDATA%\DocVanBan
+(dán đường dẫn đó vào thanh địa chỉ của File Explorer).
+
+BẢN QUYỀN
+Giọng đọc: VieNeu-TTS v3 Turbo, tác giả Phạm Nguyễn Ngọc Bảo.
+https://github.com/pnnbao97/VieNeu-TTS
+Thư viện và bộ giọng dùng giấy phép Apache 2.0.
+Phông chữ Be Vietnam Pro, giấy phép OFL (xem fonts\LICENSE.txt).

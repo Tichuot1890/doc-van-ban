@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        giong: ["Bình luận bóng đá", "MC sân khấu", "Loa phường buổi sáng", "Chàng trai miền Trung", "Quang Sơn", "Phạm Tuyên", "Ngọc Linh"]
+        giong: ["Adam|Chàng trai miền Trung|Thục Đoan", "Adam bựa|Ông cụ kể chuyện|Minh Triết", "Robot tinh nghịch|Bà kể cổ tích|Mỹ Duyên", "Cậu bé lém lỉnh|Trúc Ly|Quỳnh Anh", "Cô bé trong trẻo|Thiện Minh|Đức Trí", "Quái vật hang sâu|Mai Anh|Kim Thanh", "Thuyết minh kiếm hiệp|Hải Đăng|Quốc Tuấn", "Nữ hiệp giang hồ|Thùy Dung", "Đại hiệp trầm hùng|Thiền Tâm Đức", "Trailer phim bom tấn|Ngọc Huyền", "Phim tài liệu|Quang Sơn", "Kể chuyện ma|Ngọc Trân", "Bình luận bóng đá|Minh Đức", "Bình luận game|Phạm Tuyên", "MC sân khấu|Thái Sơn", "Quảng cáo sôi động|Xuân Vĩnh", "Loa phường buổi sáng|Thanh Bình", "Radio đêm khuya|Ngọc Linh", "Thiếu nữ đôi mươi|Đoan Trang"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,4 +20,4 @@ jobs:
       - run: |
           pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install -q -r DocVanBan/requirements.txt faster-whisper librosa soundfile
-      - run: python thu-giong/tim.py "${{ matrix.giong }}"
+      - run: python thu-giong/sosanh.py "${{ matrix.giong }}"
