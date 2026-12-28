@@ -82,26 +82,24 @@ def bend(x, sr, semitones=0.0, expand=1.0, speed=1.0, contour=None):
         marks.append(i)
         periods.append(p)
         i += int(p)
-    marks, periods = np.array(marks), np.array(periods)
+    marks = np.array(marks)
+    gap = np.diff(marks)
     total = int(len(x) / speed)
-    out = np.zeros(total + sr // 10, np.float32)
-    weight = np.zeros_like(out)
-    pad = sr // 20
+    pad = sr // 15
     src = np.pad(x, pad)
-    t, m = 0.0, 0
+    out = np.zeros(total + 2 * pad, np.float32)
+    weight = np.zeros_like(out)
+    t, m = float(marks[0]) / speed, 0
     while t < total:
         s = t * speed
         while m + 1 < len(marks) and abs(marks[m + 1] - s) <= abs(marks[m] - s):
             m += 1
-        p = periods[m]
-        half = int(min(p, pad - 1))
-        w = np.hanning(2 * half + 1).astype(np.float32)
-        c = marks[m] + pad
-        if c + half < len(src):
-            a = int(t) - half
-            lo = max(0, -a)
-            seg = src[c - half: c + half + 1] * w
-            out[a + lo: a + 2 * half + 1] += seg[lo:]
-            weight[a + lo: a + 2 * half + 1] += w[lo:]
-        t += p / at(ratio, marks[m])
-    return (out / np.maximum(weight, 0.35))[:total].astype(np.float32)
+        left = int(min(gap[m - 1] if m else gap[0], pad - 1))
+        right = int(min(gap[m] if m < len(gap) else gap[-1], pad - 1))
+        w = np.concatenate([0.5 - 0.5 * np.cos(np.pi * np.arange(left) / left),
+                            0.5 + 0.5 * np.cos(np.pi * np.arange(right) / right)]).astype(np.float32)
+        c, d = marks[m] + pad, int(round(t)) + pad
+        out[d - left: d + right] += src[c - left: c + right] * w
+        weight[d - left: d + right] += w
+        t += right / at(ratio, marks[m])
+    return (out / np.maximum(weight, 0.5))[pad: pad + total].astype(np.float32)
