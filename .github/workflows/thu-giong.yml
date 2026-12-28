@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        giong: ["Adam|Ông cụ kể chuyện|Mỹ Duyên", "Adam bựa|Bà kể cổ tích|Quỳnh Anh", "Robot tinh nghịch|Trúc Ly|Đức Trí", "Cậu bé lém lỉnh|Thiện Minh|Kim Thanh", "Cô bé trong trẻo|Mai Anh|Quốc Tuấn", "Quái vật hang sâu|Hải Đăng", "Thuyết minh kiếm hiệp|Thùy Dung", "Nữ hiệp giang hồ|Thiền Tâm Đức", "Đại hiệp trầm hùng|Ngọc Huyền", "Trailer phim bom tấn|Quang Sơn", "Phim tài liệu|Ngọc Trân", "Kể chuyện ma|Minh Đức", "Bình luận bóng đá|Phạm Tuyên", "Bình luận game|Thái Sơn", "MC sân khấu|Xuân Vĩnh", "Quảng cáo sôi động|Thanh Bình", "Loa phường buổi sáng|Ngọc Linh", "Radio đêm khuya|Đoan Trang", "Thiếu nữ đôi mươi|Thục Đoan", "Chàng trai miền Trung|Minh Triết"]
+        giong: ["Bình luận bóng đá", "MC sân khấu", "Loa phường buổi sáng", "Chàng trai miền Trung", "Quang Sơn", "Phạm Tuyên", "Ngọc Linh"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

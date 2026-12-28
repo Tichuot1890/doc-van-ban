@@ -7,7 +7,7 @@ from faster_whisper import WhisperModel
 name=sys.argv[1]
 R=app.Reader(); R.load('fp32'); T=R.tts; SR=T.sample_rate
 asr=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
-mos=torch.hub.load('tarepan/SpeechMOS:v1.2.0','utmos22_strong',trust_repo=True)
+mos=torch.hub.load('tarepan/SpeechMOS:v1.2.0','utmos22_strong',trust_repo=True,skip_validation=True)
 from vieneu._v3_turbo_engine.rep_history import DEFAULT_REP_WINDOW
 from vieneu_utils.core_utils import gaps_to_silence, join_audio_chunks
 from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps

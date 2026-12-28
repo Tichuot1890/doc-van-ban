@@ -33,7 +33,9 @@ def search(target,basename,h,sample):
                 try: out.append((f'ex{ex} st{st:+.1f}',fit(enroll(shift(y,st))[0])))
                 except Exception as x: print('LOI',x)
         return out
-    def order(ts): return sorted([t for t in ts if t[0]['cer']<.12] or ts,key=lambda t:-(t[0]['mos']+.25*t[0]['sd']))
+    def order(ts):
+        g=[t for t in ts if t[0]['cer']<.12]
+        return sorted(g if len(g)>2 else ts,key=lambda t:-(t[0]['mos']+.25*t[0]['sd']))
     s=order(takes); cands=make([(s[0],s[1]),(s[1],s[2])])
     if native: cands.append(('goc',fit(e0)))
     cands.append(('tb',fit(np.mean([c[1] for c in cands[:6]],0))))
