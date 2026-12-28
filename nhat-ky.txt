@@ -1,0 +1,7 @@
+Không tải được https://raw.githubusercontent.com/Tichuot1890/doc-van-ban/main/DocVanBan/version.json <urlopen error [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions>
+Chưa tự cập nhật được: Không kết nối được GitHub. Kiểm tra mạng rồi thử lại.
+
+  Đọc Văn Bản 1.11.1 đang chạy tại http://127.0.0.1:8790
+  Bấm Thoát trên trang để tắt.
+
+Không tải được https://raw.githubusercontent.com/Tichuot1890/doc-van-ban/main/DocVanBan/version.json <urlopen error [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions>

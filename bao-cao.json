@@ -1,0 +1,143 @@
+{
+ "mở": [
+  "1.11.1",
+  true,
+  5.3
+ ],
+ "fp32": [
+  6.6,
+  10.1
+ ],
+ "fp32 lần 2": [
+  6.7,
+  7.4
+ ],
+ "int8": [
+  7.1,
+  5.1
+ ],
+ "int8 lần 2": [
+  6.7,
+  2.8
+ ],
+ "mau-01": [
+  "Robot tinh nghịch",
+  3.0,
+  5.1
+ ],
+ "mau-02": [
+  "Cậu bé lém lỉnh",
+  4.0,
+  4.0
+ ],
+ "mau-03": [
+  "Cô bé trong trẻo",
+  4.2,
+  3.7
+ ],
+ "mau-04": [
+  "Quái vật hang sâu",
+  5.4,
+  3.4
+ ],
+ "mau-05": [
+  "Thuyết minh kiếm hiệp",
+  5.6,
+  4.6
+ ],
+ "mau-06": [
+  "Nữ hiệp giang hồ",
+  5.2,
+  4.3
+ ],
+ "mau-07": [
+  "Đại hiệp trầm hùng",
+  6.2,
+  4.3
+ ],
+ "mau-08": [
+  "Trailer phim bom tấn",
+  8.5,
+  6.2
+ ],
+ "mau-09": [
+  "Phim tài liệu",
+  4.6,
+  4.0
+ ],
+ "mau-10": [
+  "Kể chuyện ma",
+  10.0,
+  6.8
+ ],
+ "mau-11": [
+  "Bình luận bóng đá",
+  5.0,
+  5.9
+ ],
+ "mau-12": [
+  "Bình luận game",
+  4.0,
+  4.6
+ ],
+ "mau-13": [
+  "MC sân khấu",
+  5.1,
+  3.7
+ ],
+ "mau-14": [
+  "Quảng cáo sôi động",
+  3.7,
+  4.0
+ ],
+ "mau-15": [
+  "Loa phường buổi sáng",
+  5.7,
+  4.3
+ ],
+ "mau-16": [
+  "Radio đêm khuya",
+  4.9,
+  4.0
+ ],
+ "mau-17": [
+  "Thiếu nữ đôi mươi",
+  5.0,
+  4.3
+ ],
+ "mau-18": [
+  "Chàng trai miền Trung",
+  3.4,
+  3.4
+ ],
+ "mau-19": [
+  "Ông cụ kể chuyện",
+  5.1,
+  3.7
+ ],
+ "mau-20": [
+  "Bà kể cổ tích",
+  5.1,
+  4.0
+ ],
+ "đóng cửa sổ khi đang đọc": "running",
+ "mở lần hai thoát với mã": 0,
+ "sách": [
+  "done",
+  [
+   20.6,
+   20.9
+  ]
+ ],
+ "đóng hẳn": true,
+ "file": [
+  "Music\\DocVanBan\\KetQua\\20261228-135813 Xin chào mọi người hôm.mp3",
+  "Music\\DocVanBan\\KetQua\\20261228-135820 Xin chào mọi người hôm.mp3",
+  "Music\\DocVanBan\\KetQua\\20261228-135825 Xin chào mọi người hôm.mp3",
+  "Music\\DocVanBan\\KetQua\\20261228-135828 Xin chào mọi người hôm.mp3",
+  "Music\\DocVanBan\\KetQua\\Sách thử\\01 Chương 1.mp3",
+  "Music\\DocVanBan\\KetQua\\Sách thử\\02 Chương 2.mp3"
+ ],
+ "ổn": true,
+ "tiến trình": "INFO: No tasks are running which match the specified criteria.\n"
+}
