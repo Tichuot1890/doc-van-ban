@@ -46,7 +46,7 @@ def cond(label,fn,n=1):
             except Exception as e: print('LOI',label,key,repr(e)[:150])
     if not a: return
     r={m:round(float(np.mean([x[1][m] for x in a])),3) for m in a[0][1]}
-    r['theo_cau']={k:[round(x[1]['hz']),round(x[1]['sd'],1)] for k,x in a}
+    r['theo_cau']={k:[round(x['hz']),round(x['sd'],1)] for k,x in a}
     rows[label]=r; print('KQ',json.dumps([name,label,r],ensure_ascii=False),flush=True)
 print('KQ',json.dumps([name,'codes',None if codes is None else list(np.shape(codes)),list(np.shape(emb))]))
 cond('goc 0.8',lambda t:say(t,emb,codes))
